@@ -7,7 +7,7 @@ copyholder render <DOCUMENT>
 | Outcome | stdout | stderr | Exit |
 |---------|--------|--------|------|
 | Rendered | `wrote <name>.pdf (<n> pages)` | warnings, if any | 0 |
-| Up to date | `<name>.pdf is up to date` | warnings, if any | 0 |
+| Up to date | `<name>.pdf is up to date` | warnings, if any (spell check still runs) | 0 |
 | Any error | — | error block | 1 |
 | Bad usage | — | clap usage | 2 |
 

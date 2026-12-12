@@ -22,9 +22,10 @@
 - Added by the user: body text is justified and hyphenated on every page (FR-007a, FR-007b).
 - Added by the user: the `farmer-cover` layout (FR-005c), plus row spacing, a closing block, and
   multi-line fields in templates.
-- Added by the user: the specimens in `farmer-samples/` are the reference for the farmer styles,
-  and only open-source fonts are allowed, chosen to match TeX output as closely as possible
-  (FR-005c, FR-005d).
+- Added by the user: the specimens in `farmer-samples/` are the source for the farmer styles, and
+  only open-source fonts are allowed, chosen to match TeX output as closely as possible (FR-005d).
+  The values measured from the specimens are the reference (FR-005c), and the specimens are not
+  committed.
 - Added by the user: the `farmer-resume` layout and the template capabilities needed to define it
   (FR-005b, FR-005c).
 
@@ -111,7 +112,7 @@ the term to the user dictionary and render again.
 - **Empty file**: error saying there is nothing to render.
 - **Missing front matter, or no type in it**: the type is inferred from the file name (FR-004a).
   Without front matter, any template header that uses fields is an error (FR-005b).
-- **Section longer than a page**: for a type with a page limit, this is reported as over the limit.
+- **Section longer than a page**: for a style with a page limit, this is reported as over the limit.
   For notes, the section starts on a new page, is split across pages, and a warning is shown.
 - **Table without exactly two columns**: error naming the line and its column count.
 - **Non-ASCII characters**: rendered and extractable. A character the template font cannot show is
@@ -131,7 +132,7 @@ the term to the user dictionary and render again.
 
 - **FR-001**: `copyholder render <document>` MUST write `<name>.pdf` in the source's directory.
 - **FR-002**: Commands MUST NOT modify a source document.
-- **FR-003**: Supported markdown is limited to headers (levels 1–3), single-level bullets,
+- **FR-003**: Supported markdown is limited to headings (levels 1–3), single-level bullets,
   two-column tables, and plain paragraphs, with inline bold, italic, and links (clickable in the PDF,
   link text extractable). Any other element MUST be an error that names its line.
 - **FR-003a**: Punctuation MUST be converted TeX-style: `--` becomes an en dash, `---` an em dash,
@@ -144,11 +145,12 @@ the term to the user dictionary and render again.
 - **FR-004a**: When `type` is absent, it MUST be inferred from the file name: the name (without
   extension, case-insensitive) equals a type or starts with `<type>-` or `<type>_`, with the
   longest match winning (`cover-letter-acme.md` → `cover-letter`). With no match, the render MUST
-  fail with an error that says to add `type:` and lists the available types. An explicit `type`
+  fail with an error that says to add `type = "<type>"` to the front matter and lists the
+  available types. An explicit `type`
   always wins.
 - **FR-005**: A style is a TOML template. A document's style is `style` from its front matter,
-  defaulting to its type. A template sets the page limit (or none), page size, margins, fonts,
-  spacing, and the styles and headers in FR-005b, and nothing else. Built-in templates MUST exist
+  defaulting to its type. A template sets the page limit (or none), page size, and the margins,
+  per-style fonts and spacing, and headers in FR-005b, and nothing else. Built-in templates MUST exist
   for `resume` (simple), `farmer-resume`, `cover-letter` (simple), `farmer-cover`, and `notes`.
   `notes` has no page limit.
 - **FR-005a**: A template MUST be looked up first in the nearest `.copyholder/` folder (in the
@@ -189,10 +191,10 @@ the term to the user dictionary and render again.
   page, so a parent heading moves with its first sub-section.
 - **FR-007**: The PDF MUST contain selectable, searchable text and no images.
 - **FR-007a**: Paragraph and bullet text MUST be fully justified and hyphenated (US English) on
-  every page. Breaks are chosen for the paragraph as a whole, TeX-style (Knuth–Plass), with
-  ligatures, kerning and wider sentence spacing, with the last line of each paragraph or bullet left-aligned. Headings, header slots,
-  and table cells are neither justified nor hyphenated. Both rules are fixed, not template
-  settings.
+  every page, and the last line of each paragraph or bullet is left-aligned. Line breaks are
+  chosen for the paragraph as a whole, TeX-style (Knuth–Plass), with ligatures, kerning and wider
+  sentence spacing. Headings, header slots and table cells are neither justified nor hyphenated.
+  These rules are fixed, not template settings.
 - **FR-007b**: Hyphenation MUST NOT break front matter keywords, words with capitals or digits,
   URLs, or words shorter than 6 letters. Each side of a break MUST keep at least 3 letters, and
   there MUST be no more than 2 hyphenated lines in a row. Text extracted from the PDF MUST read the

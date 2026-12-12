@@ -86,8 +86,9 @@ the source is byte-identical to before.
   - the list of available styles for errors.
 - [ ] T012 [P] [US1] Write the built-in templates in `assets/templates/`:
   - `farmer-resume.toml` and `farmer-cover.toml` exactly as in contracts/files.md;
-  - `resume.toml`, `cover-letter.toml` and `notes.toml`: plain centered name header, Latin
-    Modern 9.96 pt, 1" margins, and no `page_limit` for notes.
+  - `resume.toml`, `cover-letter.toml` and `notes.toml` as described in contracts/files.md
+    "Other rules", with Latin Modern 9.96 pt and 1" margins. Notes have no header rows, so they
+    need no front matter.
 - [ ] T013 [P] [US1] Implement style → face resolution in `src/layout/faces.rs`:
   - embed the fonts with `include_bytes!`;
   - use 12 pt optical sizes at 11.5 pt and above;
@@ -110,8 +111,10 @@ the source is byte-identical to before.
   - the closing rows.
 - [ ] T018 [US1] Implement pagination in `src/layout/paginate.rs`:
   - the vertical spacing rules and `top_skip` from contracts/files.md;
-  - first-page and later-page `PageSpec` margins;
-  - section keep-together (FR-006), including the notes split warning;
+  - first-page and later-page margins and the header gap (data-model.md `PageSpec.margins`,
+    `PageSpec.header_gap`);
+  - keeping each section together (data-model.md `Section`, FR-006), including gluing a section
+    that is only a heading to the next one, and the notes split warning;
   - the closing block kept together;
   - bullet and table geometry;
   - `Layout.overflow_lines`, per data-model.md.
@@ -130,7 +133,9 @@ the source is byte-identical to before.
   renders the farmer samples, reads the PDF with `lopdf`, and asserts SC-006 against the
   contracts/files.md values.
 - [ ] T023 [US1] Add a test in `src/render.rs` that renders every sample twice and asserts
-  byte-identical output (SC-004) and an unchanged source (SC-003).
+  byte-identical output (SC-004) and an unchanged source (SC-003). It also asserts that the
+  two-page `resume-farmer` PDF is under 100 KB and renders in under 1 s in a release build
+  (SC-005). The timing assertion runs only under `--release` (`cfg(not(debug_assertions))`).
 
 **Checkpoint**: MVP. Every sample renders correctly.
 
@@ -188,8 +193,9 @@ is unchanged.
 - [ ] T033 [US5] Implement `RenderRecord` (data-model.md `RenderRecord.input_hash`,
   `RenderRecord.pdf_hash`) in `src/cache.rs`, keyed per research.md "Up to date" and stored in the
   user cache directory
-- [ ] T034 [US5] Short-circuit to UpToDate in `src/render.rs` (FR-010). Also test that changing the
-  source, the template, the resolved template path, or the PDF triggers a re-render.
+- [ ] T034 [US5] Short-circuit to UpToDate in `src/render.rs` (FR-010), after parsing and spell
+  checking but before layout, so warnings still print (contracts/cli.md). Also test that changing
+  the source, the template, the resolved template path, or the PDF triggers a re-render.
 
 ---
 

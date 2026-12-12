@@ -209,7 +209,8 @@ left = { text = "{name}\n{title}\n{email}\n{linkedin}\n{phone}", style = "line" 
   `first_column_x = 0`, and `second_column_x` = the widest first-column text plus 12.
 - A style name that isn't defined, or a `{field}` the document doesn't have, is an error naming it.
 - The simple `resume.toml` and `cover-letter.toml` use this schema with defaults: a centered name,
-  a `{email}  ·  {phone}` row, and `page_limit = 1`.
+  a `{email}  ·  {phone}` row, and `page_limit = 1`. `notes.toml` has no header rows and no
+  `page_limit`.
 
 ## Lookup
 
