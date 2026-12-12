@@ -8,6 +8,16 @@
 
 **Input**: User description: "Feature 1: render a markdown document to a PDF via `copyholder render <document>`."
 
+## Clarifications
+
+### Session 2026-12-11
+
+- Q: Bold, italic, links: styled or rejected? → A: All three supported; links clickable.
+- Q: No front matter or no `type`? → A: Infer type from file name; error if none matches.
+- Q: Where are templates and the user dictionary found? → A: Nearest `.copyholder/`, then user
+  config, then built-in; dictionaries combined.
+- Q: Which English for spell-check? → A: US English only.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Render a resume (Priority: P1)
@@ -87,8 +97,8 @@ the term to the user dictionary and render again.
 ### Edge Cases
 
 - **Empty file**: error saying there is nothing to render.
-- **Missing front matter, or no type in it**: rendered as `notes`, with a warning saying how to set
-  the type. There is no name or contact block.
+- **Missing front matter, or no type in it**: the type is inferred from the file name (FR-004a).
+  Without front matter there is no name or contact block.
 - **Section longer than a page**: for a type with a page limit, this is reported as over the limit.
   For notes, the section starts on a new page, is split across pages, and a warning is shown.
 - **Table without exactly two columns**: error naming the line and its column count.
@@ -108,24 +118,36 @@ the term to the user dictionary and render again.
 - **FR-001**: `copyholder render <document>` MUST write `<name>.pdf` in the source's directory.
 - **FR-002**: Commands MUST NOT modify a source document.
 - **FR-003**: Supported markdown is limited to headers (levels 1–3), single-level bullets,
-  two-column tables, and plain paragraphs. Any other element MUST be an error that names its line.
+  two-column tables, and plain paragraphs, with inline bold, italic, and links (clickable in the PDF,
+  link text extractable). Any other element MUST be an error that names its line.
 - **FR-004**: Optional front matter MAY hold `name`, `contact`, `keywords`, and `type`. The name
   and contact row MUST appear at the top of the first page. The keywords MUST be in the PDF metadata.
+- **FR-004a**: When `type` is absent, it MUST be inferred from the file name: the name (without
+  extension, case-insensitive) equals a type or starts with `<type>-` or `<type>_`, with the
+  longest match winning (`cover-letter-acme.md` → `cover-letter`). With no match, the render MUST
+  fail with an error that says to add `type:` and lists the available types. An explicit `type`
+  always wins.
 - **FR-005**: Each type MUST have one TOML template that sets the page limit (or none), margins,
   fonts, and spacing, and nothing else. Built-in templates MUST exist for `resume`, `cover-letter`,
   and `notes`. `notes` has no page limit.
+- **FR-005a**: A template MUST be looked up first in the nearest `.copyholder/` folder (in the
+  document's folder or any parent folder), then in the user's Copyholder config folder, then among
+  the built-in templates. The first one found is used. User dictionaries from the project and user
+  levels MUST be combined. The list of available types in errors MUST cover all three levels.
 - **FR-006**: Sections (a header and its content up to the next header of the same or higher
   level) MUST NOT be split across pages, except as allowed in Edge Cases.
 - **FR-007**: The PDF MUST contain selectable, searchable text and no images.
 - **FR-007a**: Paragraph and bullet text MUST be fully justified, with the last line of each
   paragraph or bullet left-aligned. Headers, the name and contact row, and table cells stay
   left-aligned. Justification is fixed, not a template setting.
-- **FR-008**: Unknown words MUST be reported as warnings with line numbers and MUST NOT block
-  rendering. Words in the user dictionary MUST NOT be reported.
+- **FR-008**: Words not in the US English dictionary (body text only, not front matter) MUST be
+  reported as warnings with line numbers and MUST NOT block rendering.
+  Words in the user dictionary MUST NOT be reported.
 - **FR-009**: If a render would go over the page limit, the tool MUST report how many lines over,
   exit non-zero, and leave any earlier PDF unchanged. No failed render may change the earlier PDF.
-- **FR-010**: If the source and template are unchanged since the last successful render and the PDF
-  still exists, the tool MUST print "up to date" and not rewrite the PDF.
+- **FR-010**: If the source and the template that resolves (FR-005a) are unchanged since the last
+  successful render, the same template still resolves, and the PDF still exists, the tool MUST
+  print "up to date" and not rewrite the PDF.
 - **FR-011**: The same inputs MUST produce byte-identical PDFs.
 - **FR-012**: Errors MUST follow Constitution Principle II. The exit status MUST be 0 for a
   successful render or "up to date", and non-zero for any error.
@@ -149,11 +171,7 @@ the term to the user dictionary and render again.
 
 ## Assumptions
 
-- Plain paragraphs are supported because cover letters and notes need them. Inline emphasis and
-  links count as unsupported elements.
+- Plain paragraphs are supported because cover letters and notes need them.
 - The front matter is a delimited block at the top of the file.
-- Templates and the user dictionary live in the user's Copyholder config directory, and the
-  built-in templates are used when no user template exists.
-- The spell-check dictionary is English (US) and covers body text only, not front matter.
 - Out of scope: LLM suggestions, patches, interview notes, mock interviews, the editor plugin, and
   cover letter template options beyond the page limit and spacing.
