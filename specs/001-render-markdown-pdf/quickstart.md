@@ -5,6 +5,7 @@
 ```sh
 CARGO_BUILD_WARNINGS=deny cargo clippy --all-targets --all-features
 cargo test --all-targets --all-features
+cargo test --release --all-targets --all-features   # runs the SC-005 timing check
 cargo llvm-cov --summary-only   # coverage must not drop
 ```
 

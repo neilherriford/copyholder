@@ -77,7 +77,7 @@ the source is byte-identical to before.
   - fields `TemplateSettings.*`, `TextStyle.shape` (italic xor slanted), `Row.space_before` and
     `Row.spread`, per data-model.md;
   - resolve every style reference when the template loads.
-- [ ] T010 [P] [US1] Implement slot text parsing (`{field}`, `{page}`, `{{`, `\n`) into
+- [ ] T010 [US1] Implement slot text parsing (`{field}`, `{page}`, `{{`, `\n`) into
   data-model.md `Row` `Slot.lines` in `src/template/slots.rs`. A missing field is an error naming
   the field and the template; an unused field is a warning.
 - [ ] T011 [US1] Implement template lookup in `src/template/lookup.rs`:
@@ -104,7 +104,7 @@ the source is byte-identical to before.
   - stretched space glyphs;
   - a ragged last line;
   - the soft-hyphen text mapping for hyphens.
-- [ ] T017 [P] [US1] Implement header layout in `src/layout/header.rs`:
+- [ ] T017 [US1] Implement header layout in `src/layout/header.rs`:
   - first-page rows: left, center and right slots, spread rows, multi-line slots, and an overlap
     error;
   - the running header with `{page}`;
@@ -218,7 +218,8 @@ gives an error with its line.
 - [ ] T037 [P] Add `copyholder render` usage, template locations and the font licenses to
   `README.md`
 - [ ] T038 Run the quickstart.md gate (`CARGO_BUILD_WARNINGS=deny cargo clippy --all-targets
-  --all-features`, `cargo test`, `cargo llvm-cov`) and the manual checks. Fix every finding.
+  --all-features`, `cargo test`, `cargo test --release` for the SC-005 timing check, `cargo llvm-cov`)
+  and the manual checks. Fix every finding.
 
 ---
 
@@ -227,15 +228,23 @@ gives an error with its line.
 - Setup → Foundational → US1.
 - US2–US6 each depend only on US1.
 - In US4, T029–T031 can start right after Foundational. Only T032 needs T020.
-- Within US1: T009 → T010 → T011. T013 → T014 → T015 → T016. T016 and T017 → T018 → T019 →
-  T020 → T022 and T023.
+- Within US1:
+  - T009 → T010 → T011.
+  - T013 → T014 → T015 → T016.
+  - T010 and T014 → T017.
+  - T016 and T017 → T018 → T019 → T020.
+  - T020, T012 and T021 → T022 and T023.
 
 ## Parallel examples
 
 - Setup: T002 ∥ T003.
 - Foundational: T006 ∥ T007.
-- US1: T009 ∥ T012 ∥ T013 ∥ T021 to start, then T014 ∥ T017.
-- After US1: US2, US3, US4, US5 and US6 in parallel. Within US4: T029 ∥ T030 ∥ T031.
+- US1: T009 ∥ T012 ∥ T013 ∥ T021 to start, then T015 ∥ T017.
+- After US1, stories can run in parallel only where they touch different files. Tasks that edit
+  the same file run one at a time, in ID order:
+  - `src/pdf.rs`: T024, T026;
+  - `src/render.rs`: T027, T028, T032, T034.
+- Within US4: T029 ∥ T030 ∥ T031.
 
 ## Implementation strategy
 
