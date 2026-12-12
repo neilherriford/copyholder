@@ -61,9 +61,10 @@ src/
 ├── document/       # frontmatter.rs, markdown.rs (→ Block list with line numbers), doctype.rs
 ├── template/       # schema.rs, slots.rs (`{field}`/`{page}` parsing), lookup.rs (FR-005a)
 ├── spell/          # mod.rs (trait + user-dictionary filter), hunspell.rs, macos.rs (cfg macos)
-├── layout/         # fonts.rs, shape.rs (rustybuzz), linebreak.rs (Knuth–Plass + hyphenate),
+├── layout/         # shape.rs (rustybuzz), linebreak.rs (Knuth–Plass + hyphenate),
 │                   # justify.rs, faces.rs (style → face, optical size), header.rs (rows/slots),
-│                   # paginate.rs (keep-together, page specs, overflow)
+│                   # paginate.rs (keep-together, page specs, overflow),
+│                   # fidelity.rs (test-only, SC-006)
 ├── pdf.rs          # krilla writer: glyphs, links, metadata
 └── cache.rs        # render record (FR-010)
 samples/            # resume.md, resume-farmer.md, cover-letter.md, cover-letter-farmer.md, notes.md

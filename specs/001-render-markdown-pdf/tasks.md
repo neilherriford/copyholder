@@ -22,7 +22,7 @@ exist only for checks that span modules.
     constitution;
   - the dependencies from plan.md Technical Context: `krilla` with `default-features = false`,
     and the `objc2-*` crates only under `[target.'cfg(target_os = "macos")'.dependencies]`;
-  - dev-dependencies `assert_cmd`, `lopdf`, `pdf-extract`, `tempfile`.
+  - dev-dependencies `assert_cmd`, `lopdf`, `pdf-extract`.
 
   Also create stub `src/main.rs` and `src/lib.rs`.
 - [ ] T002 [P] Add the font OTFs listed in research.md (Fonts) to `assets/fonts/`, with their GUST
