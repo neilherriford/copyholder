@@ -1,50 +1,71 @@
-# [PROJECT_NAME] Constitution
-<!-- Example: Spec Constitution, TaskFlow Constitution, etc. -->
+<!--
+Sync Impact Report
+- Version change: (template) → 1.0.0
+- Principles defined: I. Safe Rust 2024; II. Actionable Errors; III. Unit Tests, High Coverage;
+  IV. Strict Clippy; V. Short, Non-Repeating Docs
+- Added sections: Technology Constraints, Definition of Done, Governance
+- Removed sections: none
+- Deferred TODOs: none
+-->
+# Copyholder Constitution
 
 ## Core Principles
 
-### [PRINCIPLE_1_NAME]
-<!-- Example: I. Library-First -->
-[PRINCIPLE_1_DESCRIPTION]
-<!-- Example: Every feature starts as a standalone library; Libraries must be self-contained, independently testable, documented; Clear purpose required - no organizational-only libraries -->
+### I. Safe Rust 2024
 
-### [PRINCIPLE_2_NAME]
-<!-- Example: II. CLI Interface -->
-[PRINCIPLE_2_DESCRIPTION]
-<!-- Example: Every library exposes functionality via CLI; Text in/out protocol: stdin/args → stdout, errors → stderr; Support JSON + human-readable formats -->
+All crates MUST use `edition = "2024"`. `unsafe` code is forbidden: every crate MUST set
+`[lints.rust] unsafe_code = "forbid"`. Dependencies are chosen to avoid requiring `unsafe` in
+this codebase.
 
-### [PRINCIPLE_3_NAME]
-<!-- Example: III. Test-First (NON-NEGOTIABLE) -->
-[PRINCIPLE_3_DESCRIPTION]
-<!-- Example: TDD mandatory: Tests written → User approved → Tests fail → Then implement; Red-Green-Refactor cycle strictly enforced -->
+### II. Actionable Errors
 
-### [PRINCIPLE_4_NAME]
-<!-- Example: IV. Integration Testing -->
-[PRINCIPLE_4_DESCRIPTION]
-<!-- Example: Focus areas requiring integration tests: New library contract tests, Contract changes, Inter-service communication, Shared schemas -->
+User-facing errors MUST be written to stderr and MUST state (1) what happened and (2) what the
+user can do to correct or fix it. Raw panics, bare `Debug` output, and unexplained error codes
+MUST NOT be the user-facing result of a recoverable failure. Library code returns typed errors;
+only the binary entry point formats and prints them.
 
-### [PRINCIPLE_5_NAME]
-<!-- Example: V. Observability, VI. Versioning & Breaking Changes, VII. Simplicity -->
-[PRINCIPLE_5_DESCRIPTION]
-<!-- Example: Text I/O ensures debuggability; Structured logging required; Or: MAJOR.MINOR.BUILD format; Or: Start simple, YAGNI principles -->
+### III. Unit Tests, High Coverage
 
-## [SECTION_2_NAME]
-<!-- Example: Additional Constraints, Security Requirements, Performance Standards, etc. -->
+Unit tests (in-module `#[cfg(test)]`) are the default; integration tests are added only when
+behavior cannot be verified at the unit level. Every public function and every error path MUST
+have test coverage. New code MUST NOT lower overall coverage.
 
-[SECTION_2_CONTENT]
-<!-- Example: Technology stack requirements, compliance standards, deployment policies, etc. -->
+### IV. Strict Clippy
 
-## [SECTION_3_NAME]
-<!-- Example: Development Workflow, Review Process, Quality Gates, etc. -->
+Every crate MUST configure Clippy in `Cargo.toml` exactly as follows:
 
-[SECTION_3_CONTENT]
-<!-- Example: Code review requirements, testing gates, deployment approval process, etc. -->
+```toml
+[lints.clippy]
+all = { level = "warn", priority = -2 }
+pedantic = { level = "warn", priority = -1 }
+correctness = { level = "deny", priority = -1 }
+```
+
+A lint MUST NOT be silenced with `#[allow(...)]` (or `#[expect(...)]`) unless an adjacent
+comment explains why.
+
+### V. Short, Non-Repeating Docs
+
+Every spec and plan MUST be short. A document MUST NOT restate content from an earlier
+document; reference it instead.
+
+## Technology Constraints
+
+- Language: Rust, edition 2024, stable toolchain.
+- Output: normal output to stdout; errors and diagnostics to stderr (Principle II).
+
+## Definition of Done
+
+Work is not done until all of the following pass from the workspace root:
+
+- `CARGO_BUILD_WARNINGS=deny cargo clippy --all-targets --all-features`
+- `cargo test --all-targets --all-features`
 
 ## Governance
-<!-- Example: Constitution supersedes all other practices; Amendments require documentation, approval, migration plan -->
 
-[GOVERNANCE_RULES]
-<!-- Example: All PRs/reviews must verify compliance; Complexity must be justified; Use [GUIDANCE_FILE] for runtime development guidance -->
+This constitution supersedes other practices. Every spec, plan, and review MUST check
+compliance with it. Amendments are made via `/speckit-constitution`, recorded with a version
+bump: MAJOR for removing or redefining a principle, MINOR for adding or materially expanding
+one, PATCH for wording fixes.
 
-**Version**: [CONSTITUTION_VERSION] | **Ratified**: [RATIFICATION_DATE] | **Last Amended**: [LAST_AMENDED_DATE]
-<!-- Example: Version: 2.1.1 | Ratified: 2025-06-13 | Last Amended: 2025-07-16 -->
+**Version**: 1.0.0 | **Ratified**: 2026-12-11 | **Last Amended**: 2026-12-11
