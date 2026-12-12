@@ -17,6 +17,16 @@
 - Q: Where are templates and the user dictionary found? → A: Nearest `.copyholder/`, then user
   config, then built-in; dictionaries combined.
 - Q: Which English for spell-check? → A: US English only.
+- Q: How are dashes and quotes converted? → A: TeX-style (`--` → –, `---` → —, curly quotes).
+- Q: How is a table's header row drawn? → A: Hidden if all its cells are empty, otherwise bold.
+- Added by the user: body text is justified and hyphenated on every page (FR-007a, FR-007b).
+- Added by the user: the `farmer-cover` layout (FR-005c), plus row spacing, a closing block, and
+  multi-line fields in templates.
+- Added by the user: the specimens in `farmer-samples/` are the reference for the farmer styles,
+  and only open-source fonts are allowed, chosen to match TeX output as closely as possible
+  (FR-005c, FR-005d).
+- Added by the user: the `farmer-resume` layout and the template capabilities needed to define it
+  (FR-005b, FR-005c).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -32,8 +42,10 @@ the source is byte-identical to before.
 **Acceptance Scenarios**:
 
 1. **Given** a valid resume, **When** rendered, **Then** a same-named PDF appears beside it, within
-   the resume page limit, with the name and contact row at the top.
+   the resume page limit, with the template's first-page header at the top.
 2. **Given** an existing PDF from different content, **When** rendered, **Then** the PDF is replaced.
+3. **Given** a resume with `style = "farmer-resume"`, **When** rendered, **Then** the output follows
+   that layout (FR-005c), including its later-page running header.
 
 ---
 
@@ -98,7 +110,7 @@ the term to the user dictionary and render again.
 
 - **Empty file**: error saying there is nothing to render.
 - **Missing front matter, or no type in it**: the type is inferred from the file name (FR-004a).
-  Without front matter there is no name or contact block.
+  Without front matter, any template header that uses fields is an error (FR-005b).
 - **Section longer than a page**: for a type with a page limit, this is reported as over the limit.
   For notes, the section starts on a new page, is split across pages, and a warning is shown.
 - **Table without exactly two columns**: error naming the line and its column count.
@@ -106,8 +118,10 @@ the term to the user dictionary and render again.
   an error naming the line, never silently dropped.
 - **Very long line**: wraps within the margins. A single word wider than the line is placed on
   its own line and not stretched.
-- **Template missing or unreadable**: error naming the template path and the reason. A type with no
-  template lists the available types.
+- **Template missing or unreadable**: error naming the template path and the reason. A style with
+  no template lists the available styles.
+- **Header field missing**: error naming the field and the template that uses it.
+- **Unused front matter field**: a warning naming it, which catches typos.
 - **Output location read-only**: error naming the path and suggesting a fix. The source and any
   earlier PDF are unchanged.
 
@@ -120,26 +134,69 @@ the term to the user dictionary and render again.
 - **FR-003**: Supported markdown is limited to headers (levels 1–3), single-level bullets,
   two-column tables, and plain paragraphs, with inline bold, italic, and links (clickable in the PDF,
   link text extractable). Any other element MUST be an error that names its line.
-- **FR-004**: Optional front matter MAY hold `name`, `contact`, `keywords`, and `type`. The name
-  and contact row MUST appear at the top of the first page. The keywords MUST be in the PDF metadata.
+- **FR-003a**: Punctuation MUST be converted TeX-style: `--` becomes an en dash, `---` an em dash,
+  and straight quotes become curly quotes.
+- **FR-003b**: A table header row whose cells are all empty (`| | |`) MUST be hidden. A non-empty
+  header row MUST be drawn in bold above the data rows.
+- **FR-004**: Optional front matter MAY hold `type`, `style`, `keywords`, and any other text
+  fields (e.g. `name`, `title`, `email`), which template headers display (FR-005b). The keywords MUST
+  be in the PDF metadata.
 - **FR-004a**: When `type` is absent, it MUST be inferred from the file name: the name (without
   extension, case-insensitive) equals a type or starts with `<type>-` or `<type>_`, with the
   longest match winning (`cover-letter-acme.md` → `cover-letter`). With no match, the render MUST
   fail with an error that says to add `type:` and lists the available types. An explicit `type`
   always wins.
-- **FR-005**: Each type MUST have one TOML template that sets the page limit (or none), margins,
-  fonts, and spacing, and nothing else. Built-in templates MUST exist for `resume`, `cover-letter`,
-  and `notes`. `notes` has no page limit.
+- **FR-005**: A style is a TOML template. A document's style is `style` from its front matter,
+  defaulting to its type. A template sets the page limit (or none), page size, margins, fonts,
+  spacing, and the styles and headers in FR-005b, and nothing else. Built-in templates MUST exist
+  for `resume` (simple), `farmer-resume`, `cover-letter` (simple), `farmer-cover`, and `notes`.
+  `notes` has no page limit.
 - **FR-005a**: A template MUST be looked up first in the nearest `.copyholder/` folder (in the
   document's folder or any parent folder), then in the user's Copyholder config folder, then among
   the built-in templates. The first one found is used. User dictionaries from the project and user
-  levels MUST be combined. The list of available types in errors MUST cover all three levels.
-- **FR-006**: Sections (a header and its content up to the next header of the same or higher
-  level) MUST NOT be split across pages, except as allowed in Edge Cases.
+  levels MUST be combined. The list of available styles in errors MUST cover all three levels.
+- **FR-005b**: A template MUST be able to define:
+  - named text styles: family (`serif` or `sans`), size, bold, italic or slanted, small caps,
+    color, and space before and after;
+  - which style each markdown element uses, with overrides inside a section named by its heading;
+  - table column styles and the second column's offset;
+  - the bullet indent and hanging bullet position;
+  - the link color;
+  - separate margins for the first page and later pages;
+  - a first-page header made of rows. A row has left, center and right slots, or a list of items
+    spread evenly across the full width;
+  - a running header on later pages, placed a set distance from the top;
+  - extra space before any header row;
+  - a closing block of rows placed right after the body, kept together on one page.
+
+  Slot text mixes literal text with front matter fields and the page number. A field value that
+  contains line breaks fills one line per break. Each field MAY be marked as a link (`mailto:`,
+  `tel:`, or `https://`).
+- **FR-005c**: `farmer-resume` and `farmer-cover` MUST reproduce the layout of the specimens
+  `resume.pdf` and `cover-letter.pdf`: the same fonts, sizes, positions, spacing and link color.
+  The values measured from the specimens are in [contracts/files.md](./contracts/files.md) and are
+  the reference, so the specimens themselves are not needed by tests. These values replace the
+  sizes first described for these styles.
+- **FR-005d**: Only open-source fonts are bundled:
+  - Latin Modern Roman as `serif`, with its 10 pt and 12 pt optical sizes and its slanted and
+    small-caps faces;
+  - TeX Gyre Heros as `sans` (the open-source equivalent of the specimen's Nimbus Sans).
+
+  A style that asks for a face these fonts don't have (e.g. bold small caps) is an error when the
+  template loads.
+- **FR-006**: A section (a heading and its content up to the next heading of any level) MUST NOT be
+  split across pages, except as allowed in Edge Cases. A heading MUST NOT be the last thing on a
+  page, so a parent heading moves with its first sub-section.
 - **FR-007**: The PDF MUST contain selectable, searchable text and no images.
-- **FR-007a**: Paragraph and bullet text MUST be fully justified, with the last line of each
-  paragraph or bullet left-aligned. Headers, the name and contact row, and table cells stay
-  left-aligned. Justification is fixed, not a template setting.
+- **FR-007a**: Paragraph and bullet text MUST be fully justified and hyphenated (US English) on
+  every page. Breaks are chosen for the paragraph as a whole, TeX-style (Knuth–Plass), with
+  ligatures, kerning and wider sentence spacing, with the last line of each paragraph or bullet left-aligned. Headings, header slots,
+  and table cells are neither justified nor hyphenated. Both rules are fixed, not template
+  settings.
+- **FR-007b**: Hyphenation MUST NOT break front matter keywords, words with capitals or digits,
+  URLs, or words shorter than 6 letters. Each side of a break MUST keep at least 3 letters, and
+  there MUST be no more than 2 hyphenated lines in a row. Text extracted from the PDF MUST read the
+  hyphenated word whole (SC-002).
 - **FR-008**: Words not in the US English dictionary (body text only, not front matter) MUST be
   reported as warnings with line numbers and MUST NOT block rendering.
   Words in the user dictionary MUST NOT be reported.
@@ -155,7 +212,7 @@ the term to the user dictionary and render again.
 ### Key Entities
 
 - **Document**: a markdown source with optional front matter.
-- **Template**: per-type layout settings (page limit, margins, fonts, spacing).
+- **Template (style)**: layout settings, text styles, and headers (FR-005, FR-005b).
 - **User dictionary**: words to accept, one per line.
 - **Render record**: the information needed to decide "up to date".
 
@@ -168,10 +225,17 @@ the term to the user dictionary and render again.
 - **SC-003**: No source document is changed by any command, including failed ones.
 - **SC-004**: Rendering the same inputs twice produces identical files.
 - **SC-005**: A two-page resume renders to under 100 KB in under 1 second.
+- **SC-006**: Rendering the generic farmer samples:
+  - Every element's font, size and left or right edge is within 1 pt of the measured values.
+  - Every vertical gap between kinds of element (header row to row, heading to body, paragraph to
+    paragraph, and so on) is within 1 pt of the measured values.
+  - The page count matches the specimen's.
 
 ## Assumptions
 
 - Plain paragraphs are supported because cover letters and notes need them.
 - The front matter is a delimited block at the top of the file.
-- Out of scope: LLM suggestions, patches, interview notes, mock interviews, the editor plugin, and
-  cover letter template options beyond the page limit and spacing.
+- `farmer-cover`: `date`, `company`, `company_address`, `salutation` and `valediction` are front
+  matter fields. The date is never taken from the clock, because that would break FR-011.
+- `farmer-resume` has a page limit of 2, and `farmer-cover` has a limit of 1.
+- Out of scope: LLM suggestions, patches, interview notes, mock interviews, and the editor plugin.
