@@ -1,1 +1,15 @@
 JOURNAL.markdown
+target/
+debug/
+release/
+*.rs.bk
+*.rlib
+*.prof*
+*.log
+.env*
+.idea/
+.vscode/
+.DS_Store
+*.swp
+*.tmp
+samples/*.pdf

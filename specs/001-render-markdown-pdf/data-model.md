@@ -6,7 +6,8 @@ File formats are in [contracts/files.md](./contracts/files.md).
   - Fields: `path`, `front: Option<FrontMatter>`, `blocks: Vec<Block>`.
   - Rule: an empty `blocks` is an error.
 - **FrontMatter**
-  - Fields: `doc_type?`, `style?`, `keywords: Vec<String>`, `fields: BTreeMap<String, String>`.
+  - Fields: `doc_type?`, `style?`, `keywords: Vec<String>`, `fields: BTreeMap<String, String>`, `urls: BTreeMap<String, String>`
+    (link targets for fields written as `{ text, url }`).
 - **Block**
   - Variants: `Heading { level: 1..=3, text: Inline }`, `Paragraph(Inline)`, `Bullets(Vec<Inline>)`,
     `Table(Vec<(Inline, Inline)>)`.

@@ -14,7 +14,7 @@ layout is our own code. Decisions are in [research.md](./research.md).
 **Language/Version**: Rust 1.96, edition 2024
 
 **Primary Dependencies**: `clap`, `pulldown-cmark`, `toml` + `serde`, `krilla` (no default
-features), `rustybuzz` (shaping), `skrifa` (font metrics), `spellbook`, `directories`, `tempfile`,
+features), `rustybuzz` (shaping), `rustybuzz`'s `ttf-parser` (font metrics), `spellbook`, `directories`, `tempfile`,
 `hypher`, `blake3`, `thiserror`. On macOS only: `objc2-app-kit` and `objc2-foundation` (system spell
 checker)
 

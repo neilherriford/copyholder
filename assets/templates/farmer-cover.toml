@@ -1,0 +1,54 @@
+# farmer-cover: measured from the farmer cover letter specimen (contracts/files.md).
+page_limit = 1
+page_size = "letter"
+top_skip = 9.96
+link_color = "#0000ff"
+
+[styles]
+sender      = { size = 11.96, italic = true, small_caps = true }
+sender_line = { size = 9.96 }
+body        = { family = "sans", size = 9.96, space_after = 5.98 }
+line        = { family = "sans", size = 9.96 }
+company     = { family = "sans", size = 9.96, bold = true }
+
+[elements]
+h1 = "body"
+h2 = "body"
+h3 = "body"
+paragraph = "body"
+bullet = "body"
+table = "body"
+table_first_column = "body"
+table_header = "company"
+
+[links]
+email = "mailto:"
+phone = "tel:"
+linkedin = "https://"
+
+[first_page]
+margins = { top = 72, bottom = 72, left = 72, right = 72 }
+header_gap = 5.98
+
+[[first_page.header]]
+right = { text = "{name}", style = "sender" }
+[[first_page.header]]
+right = { text = "{title}\n{email}\n{linkedin}\n{phone}", style = "sender_line" }
+[[first_page.header]]
+space_before = 2.13
+left = { text = "{date}", style = "line" }
+[[first_page.header]]
+space_before = 11.96
+left = { text = "{company}", style = "company" }
+[[first_page.header]]
+left = { text = "{company_address}", style = "line" }
+[[first_page.header]]
+space_before = 17.93
+left = { text = "{salutation}", style = "line" }
+
+[[closing]]
+space_before = 23.90
+left = { text = "{valediction}", style = "line" }
+[[closing]]
+space_before = 17.94
+left = { text = "{name}\n{title}\n{email}\n{linkedin}\n{phone}", style = "line" }

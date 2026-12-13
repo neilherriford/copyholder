@@ -1,0 +1,45 @@
+[package]
+name = "copyholder"
+version = "0.1.0"
+edition = "2024"
+description = "Render job-search markdown documents to print-ready PDFs"
+license-file = "LICENSE"
+
+[[bin]]
+name = "copyholder"
+path = "src/main.rs"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+blake3 = "1"
+clap = { version = "4", features = ["derive"] }
+directories = "6"
+hypher = "0.1"
+krilla = { version = "0.8", default-features = false }
+pulldown-cmark = { version = "0.13", default-features = false }
+rustybuzz = "0.20"
+serde = { version = "1", features = ["derive"] }
+spellbook = "0.4"
+tempfile = "3"
+thiserror = "2"
+toml = "1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSSpellChecker"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSRange"] }
+
+[dev-dependencies]
+assert_cmd = "2"
+lopdf = "0.48.0"
+pdf-extract = "0.12.1"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -2 }
+pedantic = { level = "warn", priority = -1 }
+correctness = { level = "deny", priority = -1 }

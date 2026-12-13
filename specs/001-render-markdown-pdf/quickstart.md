@@ -10,7 +10,8 @@ cargo llvm-cov --summary-only   # coverage must not drop
 ```
 
 **Manual checks, one per user story.** Run `cargo install --path .`, copy `samples/` to a
-scratch folder, and run the commands from there.
+scratch folder with `cp -R samples/. <dir>` (this includes `.copyholder/dictionary.txt`, so the lorem
+ipsum text raises no warnings), and run the commands from there.
 
 | Story | Command | Expect |
 |-------|---------|--------|

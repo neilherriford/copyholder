@@ -6,6 +6,8 @@ This is TOML between `+++` lines, on line 1 of the document.
 
 - Reserved keys: `type`, `style`, and `keywords` (an array).
 - Every other key MUST hold a string. Those strings are fields that template slots can use.
+- A field MAY instead be `{ text = "...", url = "..." }`: `text` is shown and `url` is the link
+  target, used instead of the template's `[links]` prefix.
 - A field that the template never uses gets a warning.
 
 ```toml
@@ -20,7 +22,7 @@ state = "OR"
 email = "ada@example.com"
 phone = "+1 503 555 0100"
 linkedin = "linkedin.com/in/ada"
-github = "github.com/ada"
+github = { text = "github.com/ada", url = "https://github.com/ada?tab=repositories" }
 +++
 ```
 
@@ -208,9 +210,8 @@ left = { text = "{name}\n{title}\n{email}\n{linkedin}\n{phone}", style = "line" 
 - `[bullets]` and `[table]` are optional. Their defaults are `glyph_x = 0`, `text_indent = 12`,
   `first_column_x = 0`, and `second_column_x` = the widest first-column text plus 12.
 - A style name that isn't defined, or a `{field}` the document doesn't have, is an error naming it.
-- The simple `resume.toml` and `cover-letter.toml` use this schema with defaults: a centered name,
-  a `{email}  ·  {phone}` row, and `page_limit = 1`. `notes.toml` has no header rows and no
-  `page_limit`.
+- The built-in `resume` and `cover-letter` styles are `farmer-resume` and `farmer-cover`.
+  `notes.toml` has no header rows and no `page_limit`.
 
 ## Lookup
 
@@ -221,5 +222,6 @@ Each file is searched for in these places, in order. Dictionaries are combined.
 | Template | `.copyholder/templates/<style>.toml` | `<config>/templates/<style>.toml` | `assets/templates/` |
 | Dictionary | `.copyholder/dictionary.txt` | `<config>/dictionary.txt` | — |
 
+- `h1`–`h3` are relative: the document's shallowest heading level is `h1`.
 - `<config>` is the platform config directory for `copyholder` (from `directories`).
 - A dictionary file has one word per line. Blank lines and lines starting with `#` are ignored.

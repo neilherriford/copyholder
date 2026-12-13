@@ -1,0 +1,24 @@
+# notes: no header and no page limit, so notes need no front matter.
+page_size = "letter"
+top_skip = 9.96
+link_color = "#0000ff"
+
+[styles]
+body    = { size = 9.96, space_after = 5.98 }
+h1      = { size = 14.4, bold = true, line_height = 1.25, space_before = 11.96, space_after = 5.98 }
+h2      = { size = 11.96, bold = true, line_height = 1.1667, space_before = 9.96, space_after = 4 }
+h3      = { size = 9.96, bold = true, space_before = 5.98, space_after = 2 }
+term    = { size = 9.96, bold = true }
+
+[elements]
+h1 = "h1"
+h2 = "h2"
+h3 = "h3"
+paragraph = "body"
+bullet = "body"
+table = "body"
+table_first_column = "term"
+table_header = "term"
+
+[first_page]
+margins = { top = 72, bottom = 72, left = 72, right = 72 }

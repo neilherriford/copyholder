@@ -151,7 +151,8 @@ the term to the user dictionary and render again.
 - **FR-005**: A style is a TOML template. A document's style is `style` from its front matter,
   defaulting to its type. A template sets the page limit (or none), page size, and the margins,
   per-style fonts and spacing, and headers in FR-005b, and nothing else. Built-in templates MUST exist
-  for `resume` (simple), `farmer-resume`, `cover-letter` (simple), `farmer-cover`, and `notes`.
+  for `farmer-resume`, `farmer-cover` and `notes`. The default `resume` and `cover-letter`
+  styles are the same as `farmer-resume` and `farmer-cover`.
   `notes` has no page limit.
 - **FR-005a**: A template MUST be looked up first in the nearest `.copyholder/` folder (in the
   document's folder or any parent folder), then in the user's Copyholder config folder, then among

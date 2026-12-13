@@ -1,0 +1,75 @@
+# farmer-resume: measured from the farmer resume specimen (contracts/files.md).
+page_limit = 2
+page_size = "letter"
+top_skip = 9.96
+link_color = "#0000ff"
+
+[styles]
+body    = { size = 9.96, space_after = 5.98 }
+name    = { size = 20.66, bold = true, italic = true }
+label   = { size = 9.96, bold = true }
+link    = { size = 9.96 }
+section = { size = 11.96, italic = true, small_caps = true, line_height = 1.1667, space_before = 7.95, space_after = 6.43 }
+entry   = { size = 11.96, italic = true, line_height = 1.1667, space_before = 7.95, space_after = 6.43 }
+project = { size = 9.96, bold = true, space_after = 5.98 }
+term    = { size = 9.96, italic = true }
+table   = { size = 9.96, space_before = -2.58 }
+running = { size = 9.96, slanted = true }
+page_no = { size = 9.96 }
+
+[elements]
+h1 = "section"
+h2 = "entry"
+h3 = "entry"
+paragraph = "body"
+bullet = "body"
+table = "table"
+table_first_column = "term"
+table_header = "label"
+
+[[section_overrides]]
+heading = "Projects"
+h2 = "project"
+
+[bullets]
+glyph = "•"
+glyph_x = -2.77
+text_indent = 9.96
+
+[table]
+first_column_x = 5.98
+second_column_x = 98.89
+
+[links]
+email = "mailto:"
+phone = "tel:"
+linkedin = "https://"
+github = "https://"
+
+[first_page]
+margins = { top = 72, bottom = 72, left = 72, right = 72 }
+header_gap = 11.96
+
+[[first_page.header]]
+center = { text = "{name}", style = "name" }
+
+[[first_page.header]]
+space_before = 6.88
+left  = { text = "{title}", style = "label" }
+right = { text = "{city}, {state}", style = "label" }
+
+[[first_page.header]]
+spread = [
+  { text = "{email}", style = "link" }, { text = "|", style = "body" },
+  { text = "{phone}", style = "link" }, { text = "|", style = "body" },
+  { text = "{linkedin}", style = "link" }, { text = "|", style = "body" },
+  { text = "{github}", style = "link" },
+]
+
+[later_pages]
+margins = { top = 72, bottom = 72, left = 72, right = 72 }
+
+[later_pages.running_header]
+offset = 47.09
+left  = { text = "{name}", style = "running" }
+right = { text = "{page}", style = "page_no" }
