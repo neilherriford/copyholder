@@ -1,4 +1,4 @@
-//! Copyholder: render job-search markdown documents to print-ready PDFs.
+//! Copyholder: set up a job-search workspace and render its markdown documents to PDFs.
 
 pub mod cache;
 pub mod document;
@@ -8,3 +8,4 @@ pub mod pdf;
 pub mod render;
 pub mod spell;
 pub mod template;
+pub mod workspace;

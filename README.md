@@ -1,6 +1,25 @@
 # copyholder
 Dev job lifecycle LLM Assistant
 
+## Applications
+
+```sh
+copyholder init                                  # creates bank/ with your reusable material
+copyholder start "Acme, Inc." "Staff Engineer"   # creates acme-inc/staff-engineer/
+```
+
+`init` creates `bank/`: an empty `resume.markdown`, plus bullets, letter paragraphs, profiles,
+email templates, work history, questions to ask and questions asked, each with an empty
+`NEVER USE` section. `start` creates `<company>/<position>/` with a copy of the bank resume and
+empty `jd.markdown`, `about.markdown` and `coverletter.markdown`.
+
+Both commands only create files: anything that already exists is skipped and left untouched, so
+running them again is safe and fills in only what's missing. Each prints what it created, what it
+skipped and what to do next. Names become folder names by transliterating to ASCII, lowercasing
+and joining words with `-`, so `"Acme, Inc."` and `acme inc` are the same application. Commands
+run from any folder inside the workspace (the nearest folder holding `bank/`). Details:
+[specs/002-workspace-start/spec.md](specs/002-workspace-start/spec.md).
+
 ## Render a document to PDF
 
 ```sh

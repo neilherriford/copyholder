@@ -15,6 +15,7 @@ path = "src/lib.rs"
 [dependencies]
 blake3 = "1"
 clap = { version = "4", features = ["derive"] }
+deunicode = "1.6"
 directories = "6"
 hypher = "0.1"
 krilla = { version = "0.8", default-features = false }

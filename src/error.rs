@@ -91,6 +91,27 @@ pub enum Error {
 
     #[error("could not produce the PDF: {message}")]
     Pdf { message: String },
+
+    #[error("{arg} `{value}` has no letters or digits to make a folder name from")]
+    EmptyName { arg: &'static str, value: String },
+
+    #[error("{arg} `{value}` would use the folder `{name}/`, which is reserved")]
+    ReservedName {
+        arg: &'static str,
+        value: String,
+        name: String,
+    },
+
+    #[error("there is no bank resume at {}", path.display())]
+    MissingBank { path: PathBuf },
+
+    #[error("cannot create {}: {source}", path.display())]
+    Create {
+        path: PathBuf,
+        source: std::io::Error,
+        /// Paths this run created before the failure; they are kept.
+        created: Vec<PathBuf>,
+    },
 }
 
 fn line_suffix(line: Option<usize>) -> String {
@@ -163,6 +184,20 @@ impl Error {
                     .into()
             }
             Self::Pdf { .. } => "this is a bug in copyholder; please report it".into(),
+            Self::EmptyName { arg, .. } => format!("give a {arg} name with at least one letter or digit"),
+            Self::ReservedName { arg, name, .. } => {
+                format!("`{name}/` holds the bank; spell the {arg} differently, e.g. `{name}-co`")
+            }
+            Self::MissingBank { .. } => {
+                "run `copyholder init` to create the bank, then write your resume in \
+                 bank/resume.markdown"
+                    .into()
+            }
+            Self::Create { .. } => {
+                "check that you can write to that folder, then run the command again; it only \
+                 adds what is missing"
+                    .into()
+            }
         }
     }
 }
@@ -232,6 +267,26 @@ mod tests {
         };
         assert!(e.to_string().ends_with("3 lines"));
         assert!(e.help().contains("fit 1 page;"));
+    }
+
+    #[test]
+    fn workspace_errors_say_what_and_how() {
+        let e = Error::EmptyName { arg: "company", value: "!!!".into() };
+        assert_eq!(e.to_string(), "company `!!!` has no letters or digits to make a folder name from");
+        assert!(e.help().contains("company name"));
+        let e = Error::ReservedName { arg: "company", value: "Bank".into(), name: "bank".into() };
+        assert!(e.to_string().contains("`bank/`"));
+        assert!(e.help().contains("bank-co"));
+        let e = Error::MissingBank { path: "bank/resume.markdown".into() };
+        assert!(e.to_string().contains("bank/resume.markdown"));
+        assert!(e.help().contains("copyholder init"));
+        let e = Error::Create {
+            path: "acme".into(),
+            source: std::io::Error::from(std::io::ErrorKind::PermissionDenied),
+            created: Vec::new(),
+        };
+        assert!(e.to_string().starts_with("cannot create acme"));
+        assert!(e.help().contains("only adds what is missing"));
     }
 
     #[test]

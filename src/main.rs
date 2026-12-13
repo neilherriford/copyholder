@@ -5,11 +5,12 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 
-use copyholder::error::Warning;
+use copyholder::error::{Error, Warning};
 use copyholder::render;
+use copyholder::workspace::{self, Report, Workspace};
 
 #[derive(Parser)]
-#[command(version, about = "Render job-search markdown documents to print-ready PDFs")]
+#[command(version, about = "Keep a job search in markdown: a bank, one folder per application, print-ready PDFs")]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -21,6 +22,15 @@ enum Command {
     Render {
         /// The markdown document to render.
         document: PathBuf,
+    },
+    /// Create the bank in this folder, adding only the files that are missing.
+    Init,
+    /// Create a folder for an application, with a copy of the bank resume.
+    Start {
+        /// The company, e.g. "Acme, Inc." (becomes acme-inc/).
+        company: String,
+        /// The position, e.g. "Staff Engineer" (becomes staff-engineer/).
+        position: String,
     },
 }
 
@@ -34,9 +44,37 @@ fn warning(source: &Path, w: &Warning) -> String {
     format!("warning: {place}: {w}\n  help: {}", w.help())
 }
 
+fn print_error(e: &Error) -> ExitCode {
+    if let Error::Create { created, .. } = e
+        && !created.is_empty()
+    {
+        let mut report = Report::new(Path::new("."));
+        report.created.clone_from(created);
+        print!("{report}");
+    }
+    eprintln!("error: {e}\n  help: {}", e.help());
+    ExitCode::FAILURE
+}
+
+fn workspace_command(run: impl FnOnce(&Workspace) -> Result<Report, Error>) -> ExitCode {
+    let cwd = match std::env::current_dir() {
+        Ok(cwd) => cwd,
+        Err(source) => return print_error(&Error::Read { path: ".".into(), source }),
+    };
+    match run(&Workspace::discover(&cwd)) {
+        Ok(report) => {
+            print!("{report}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => print_error(&e),
+    }
+}
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
     match cli.command {
+        Command::Init => workspace_command(workspace::init),
+        Command::Start { company, position } => workspace_command(|ws| workspace::start(ws, &company, &position)),
         Command::Render { document } => match render::render(&document) {
             Ok(outcome) => {
                 for w in &outcome.warnings {
@@ -49,10 +87,7 @@ fn main() -> ExitCode {
                 }
                 ExitCode::SUCCESS
             }
-            Err(e) => {
-                eprintln!("error: {e}\n  help: {}", e.help());
-                ExitCode::FAILURE
-            }
+            Err(e) => print_error(&e),
         },
     }
 }
