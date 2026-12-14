@@ -334,3 +334,46 @@ fn apply_usage_and_interactive_errors() {
     assert_eq!(code, 1);
     assert!(err.contains("-i needs a terminal"), "{err}");
 }
+
+#[test]
+fn sample_then_bank_writes_a_patch_that_applies() {
+    let dir = tempfile::tempdir().unwrap();
+    let ws = dir.path().join("ws");
+    assert_eq!(run(dir.path(), &["sample", "ws"]).0, 0);
+    let app = ws.join("corge-systems/senior-backend-engineer");
+    let resume = app.join("resume.markdown");
+    let new_line = "- Cut settlement delays at Qux Corp from hours to minutes.";
+    let text = std::fs::read_to_string(&resume).unwrap().replace("- Worked on payments.\n", &format!("- Worked on payments.\n{new_line}\n"));
+    std::fs::write(&resume, &text).unwrap();
+    let line = text.lines().position(|l| l == new_line).unwrap() + 1;
+    let answer = serde_json::json!({
+        "observations": ["One new bullet."],
+        "changes": [{
+            "file": "bullets", "heading": "", "kind": "new", "replaces": "",
+            "line": new_line, "candidate": line, "quote": new_line, "reason": "reusable"
+        }]
+    })
+    .to_string();
+    let (port, server) = fake_ollama(answer);
+    std::fs::create_dir(ws.join(".copyholder")).unwrap();
+    std::fs::write(ws.join(".copyholder/config.toml"), format!("[review]\nprovider = \"ollama\"\nmodel = \"qwen\"\nurl = \"http://127.0.0.1:{port}\"\n")).unwrap();
+    let bank_before = std::fs::read(ws.join("bank/bullets.markdown")).unwrap();
+
+    let out = Command::cargo_bin("copyholder").unwrap().current_dir(&ws).env("COPYHOLDER_DATA_DIR", dir.path().join("data"))
+        .args(["bank", "corge-systems/senior-backend-engineer/resume.markdown", "--yes"]).output().unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+    let p = "corge-systems/senior-backend-engineer/resume.bank.patch";
+    assert!(stdout.ends_with(&format!("wrote resume.bank.patch (1 change)\n  view:  copyholder view {p}\n  apply: copyholder apply -C . {p}\n")), "{stdout}");
+    assert_eq!(server.join().unwrap(), 2, "one /api/show and one /api/chat");
+    assert_eq!(std::fs::read(ws.join("bank/bullets.markdown")).unwrap(), bank_before, "the bank is unchanged");
+
+    // SC-002, where git is installed.
+    if let Ok(check) = std::process::Command::new("git").args(["apply", "--check", p]).current_dir(&ws).env("GIT_CEILING_DIRECTORIES", dir.path()).output() {
+        assert!(check.status.success(), "{}", String::from_utf8_lossy(&check.stderr));
+    }
+    let apply = stdout.lines().find_map(|l| l.trim().strip_prefix("apply:")).unwrap();
+    let applied = Command::cargo_bin("copyholder").unwrap().current_dir(&ws).args(apply.split_whitespace().skip(1)).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&applied.stdout), "patched bank/bullets.markdown\n", "{}", String::from_utf8_lossy(&applied.stderr));
+    assert!(std::fs::read_to_string(ws.join("bank/bullets.markdown")).unwrap().contains(new_line));
+}

@@ -1,5 +1,6 @@
 //! Copyholder: set up a job-search workspace and render its markdown documents to PDFs.
 
+pub mod bank;
 pub mod cache;
 pub mod document;
 pub mod error;

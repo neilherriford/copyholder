@@ -1,21 +1,24 @@
-//! The notes `review` writes before its diff (specs/004-view-apply research R3).
+//! The notes `review` and `bank` write before their diffs (specs/004-view-apply research R3,
+//! specs/005-bank-backport research R7).
 
 /// The first line of every review patch.
 pub const HEADER_PREFIX: &str = "copyholder review of ";
+/// The first line of every bank patch.
+pub const BANK_HEADER_PREFIX: &str = "copyholder bank of ";
 
 /// A review patch's notes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notes {
     /// Every line before the first `--- `, as written.
     pub text: String,
-    /// Each numbered note: the document line it starts at, and the note line itself.
-    pub items: Vec<(usize, String)>,
+    /// Each numbered note: the file it names, if any, the line it starts at, and the note line.
+    pub items: Vec<(Option<String>, usize, String)>,
 }
 
 /// Splits a patch into its notes, if it is a review patch, and the rest.
 #[must_use]
 pub fn split(patch: &str) -> (Option<Notes>, &str) {
-    if !patch.starts_with(HEADER_PREFIX) {
+    if !patch.starts_with(HEADER_PREFIX) && !patch.starts_with(BANK_HEADER_PREFIX) {
         return (None, patch);
     }
     let mut end = patch.len();
@@ -28,24 +31,35 @@ pub fn split(patch: &str) -> (Option<Notes>, &str) {
         offset += line.len();
     }
     let text = &patch[..end];
-    let items = text.lines().skip(1).filter_map(|l| item_line(l).map(|n| (n, l.to_string()))).collect();
+    let items = text.lines().skip(1).filter_map(|l| item_line(l).map(|(f, n)| (f, n, l.to_string()))).collect();
     (Some(Notes { text: text.to_string(), items }), &patch[end..])
 }
 
-/// The document line of a note such as `2. line 14, source …`.
-fn item_line(line: &str) -> Option<usize> {
-    let (number, rest) = line.split_once(". line ")?;
+/// The file and line of a note such as `2. line 14, source …` or
+/// `1. bank/bullets.markdown line 3: …`.
+fn item_line(line: &str) -> Option<(Option<String>, usize)> {
+    let (number, rest) = line.split_once(". ")?;
     number.parse::<usize>().ok()?;
+    let (file, rest) = if let Some(rest) = rest.strip_prefix("line ") {
+        (None, rest)
+    } else {
+        let (file, rest) = rest.split_once(" line ")?;
+        (Some(file.to_string()), rest)
+    };
     let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
-    digits.parse().ok()
+    Some((file, digits.parse().ok()?))
 }
 
 impl Notes {
-    /// The note for a change block whose first old line is `line`: the one with the largest line
-    /// at or before it.
+    /// The note for a change block in `file` whose first old line is `line`: the one with the
+    /// largest line at or before it, among the notes for that file (or naming no file).
     #[must_use]
-    pub fn for_line(&self, line: usize) -> Option<&str> {
-        self.items.iter().filter(|(l, _)| *l <= line).max_by_key(|(l, _)| *l).map(|(_, t)| t.as_str())
+    pub fn for_line(&self, file: &str, line: usize) -> Option<&str> {
+        self.items
+            .iter()
+            .filter(|(f, l, _)| *l <= line && f.as_deref().is_none_or(|f| f == file))
+            .max_by_key(|(_, l, _)| *l)
+            .map(|(_, _, t)| t.as_str())
     }
 }
 
@@ -65,7 +79,7 @@ mod tests {
         assert!(notes.text.starts_with(HEADER_PREFIX));
         assert!(notes.text.ends_with("Reason: r\n"));
         assert!(rest.starts_with("--- a/resume.markdown\n"));
-        assert_eq!(notes.items.iter().map(|(l, _)| *l).collect::<Vec<_>>(), [3, 9]);
+        assert_eq!(notes.items.iter().map(|(_, l, _)| *l).collect::<Vec<_>>(), [3, 9]);
     }
 
     #[test]
@@ -93,9 +107,23 @@ mod tests {
     fn a_block_gets_the_last_note_at_or_before_it() {
         let (notes, _) = split(REVIEW);
         let notes = notes.unwrap();
-        assert_eq!(notes.for_line(2), None);
-        assert!(notes.for_line(3).unwrap().starts_with("1."));
-        assert!(notes.for_line(8).unwrap().starts_with("1."));
-        assert!(notes.for_line(12).unwrap().starts_with("2."));
+        assert_eq!(notes.for_line("resume.markdown", 2), None);
+        assert!(notes.for_line("resume.markdown", 3).unwrap().starts_with("1."));
+        assert!(notes.for_line("resume.markdown", 8).unwrap().starts_with("1."));
+        assert!(notes.for_line("resume.markdown", 12).unwrap().starts_with("2."));
+    }
+
+    #[test]
+    fn bank_notes_name_their_file() {
+        let patch = "copyholder bank of a/r.md: m\n\
+            1. bank/bullets.markdown line 3: new under \"Qux\", from document line 9. Reason: r\n\
+            2. bank/profiles.markdown line 4: rewrite, from document line 2. Reason: r\n\n--- a/bank/bullets.markdown\n";
+        let (notes, rest) = split(patch);
+        let notes = notes.unwrap();
+        assert!(rest.starts_with("--- a/bank/bullets.markdown"));
+        assert_eq!(notes.items[0].0.as_deref(), Some("bank/bullets.markdown"));
+        assert!(notes.for_line("bank/bullets.markdown", 5).unwrap().starts_with("1."));
+        assert!(notes.for_line("bank/profiles.markdown", 5).unwrap().starts_with("2."));
+        assert_eq!(notes.for_line("bank/profiles.markdown", 3), None);
     }
 }

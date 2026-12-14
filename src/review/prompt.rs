@@ -7,7 +7,9 @@ use super::sources::Sources;
 use crate::error::Error;
 use crate::template::lookup::Locations;
 
-const BUILTIN: &str = include_str!("../../assets/prompts/review.md");
+/// The built-in prompts, by name.
+const BUILTIN: [(&str, &str); 2] =
+    [("review", include_str!("../../assets/prompts/review.md")), ("bank", include_str!("../../assets/prompts/bank.md"))];
 
 /// The system and user messages of a request.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -16,16 +18,17 @@ pub struct Prompt {
     pub user: String,
 }
 
-/// The instructions: the first `prompts/review.md` along the chain, else the built-in.
+/// The instructions for `name` (`review` or `bank`): the first `prompts/<name>.md` along the
+/// chain, else the built-in.
 ///
 /// # Errors
 /// [`Error::Read`] if an override exists but can't be read.
-pub fn instructions(locations: &Locations) -> Result<String, Error> {
-    let overrides: Vec<PathBuf> =
-        [&locations.project, &locations.user].into_iter().flatten().map(|d| d.join("prompts/review.md")).collect();
+pub fn instructions(locations: &Locations, name: &str) -> Result<String, Error> {
+    let file = format!("prompts/{name}.md");
+    let overrides: Vec<PathBuf> = [&locations.project, &locations.user].into_iter().flatten().map(|d| d.join(&file)).collect();
     match overrides.iter().find(|p| p.is_file()) {
         Some(path) => std::fs::read_to_string(path).map_err(|source| Error::Read { path: path.clone(), source }),
-        None => Ok(BUILTIN.to_string()),
+        None => Ok(BUILTIN.iter().find(|(n, _)| *n == name).map(|(_, text)| (*text).to_string()).unwrap_or_default()),
     }
 }
 
@@ -65,7 +68,7 @@ mod tests {
             ("a/b/jd.markdown", "Job\n"),
         ]);
         let s = Sources::gather(root.path(), &root.path().join("a/b/resume.markdown")).unwrap();
-        let p = render(BUILTIN, &s);
+        let p = render(BUILTIN[0].1, &s);
         assert!(p.system.contains("Bank first"));
         assert!(p.system.ends_with("NEVER USE:\n- Kubernetes\n"));
         assert!(p.user.starts_with("=== a/b/resume.markdown (document) ===\n# Me\n\n"));
@@ -81,9 +84,11 @@ mod tests {
     fn an_override_replaces_the_builtin() {
         let root = tempfile::tempdir().unwrap();
         let locs = Locations { project: Some(root.path().to_path_buf()), user: None };
-        assert_eq!(instructions(&locs).unwrap(), BUILTIN);
+        assert_eq!(instructions(&locs, "review").unwrap(), BUILTIN[0].1);
+        assert_eq!(instructions(&locs, "bank").unwrap(), BUILTIN[1].1);
         std::fs::create_dir(root.path().join("prompts")).unwrap();
         std::fs::write(root.path().join("prompts/review.md"), "mine").unwrap();
-        assert_eq!(instructions(&locs).unwrap(), "mine");
+        assert_eq!(instructions(&locs, "review").unwrap(), "mine");
+        assert_eq!(instructions(&locs, "bank").unwrap(), BUILTIN[1].1, "each prompt has its own override");
     }
 }

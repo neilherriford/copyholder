@@ -131,7 +131,7 @@ pub fn blocks(patch: &str) -> Vec<ChangeBlock> {
                             old_start: old_line.max(1),
                             removed: Vec::new(),
                             added: Vec::new(),
-                            note: notes.as_ref().and_then(|n| n.for_line(old_line.max(1))).map(str::to_string),
+                            note: notes.as_ref().and_then(|n| n.for_line(&section.file, old_line.max(1))).map(str::to_string),
                         });
                         if *kind == Kind::Removed {
                             block.removed.push(content(line));
@@ -334,5 +334,18 @@ mod tests {
         assert_eq!(b[3].file, "g.md");
         let reduced = reduce(&patch, &[false, false, false, true, false, false], false).unwrap();
         assert!(reduced.starts_with("--- a/g.md\n+++ b/g.md\n"), "{reduced}");
+    }
+
+    #[test]
+    fn bank_notes_follow_their_file() {
+        let patch = "copyholder bank of a/r.md: m\n\
+            1. bank/bullets.markdown line 1: new, from document line 9. Reason: a\n\
+            2. bank/profiles.markdown line 1: new, from document line 2. Reason: b\n\n\
+            --- a/bank/bullets.markdown\n+++ b/bank/bullets.markdown\n@@ -1 +1,2 @@\n x\n+y\n\
+            --- a/bank/profiles.markdown\n+++ b/bank/profiles.markdown\n@@ -1 +1,2 @@\n p\n+q\n";
+        let b = blocks(patch);
+        assert_eq!(b.len(), 2);
+        assert!(b[0].note.as_deref().unwrap().starts_with("1."), "{b:?}");
+        assert!(b[1].note.as_deref().unwrap().starts_with("2."), "{b:?}");
     }
 }

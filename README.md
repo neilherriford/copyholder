@@ -63,6 +63,26 @@ describing what a good review does. Use it to compare models and prompts. To cha
 instructions, put your own `prompts/review.md` in `.copyholder/`. Details:
 [specs/003-review-patch/spec.md](specs/003-review-patch/spec.md).
 
+## Bank
+
+```sh
+copyholder bank acme-inc/staff-engineer/resume.markdown    # writes resume.bank.patch beside it
+```
+
+`bank` brings wording you tailored for one application back to the bank. Only the document's
+lines that no bank line has are sent, with the bank, to the same model as `review`, using the
+same consent. The model picks each line's bank file and heading, and whether it rewrites an
+existing item. Code drops a change if:
+
+- it isn't one of those lines;
+- it nearly duplicates an existing item;
+- it adds a NEVER USE item;
+- it has a name or number found only in the job description, or nowhere.
+
+The patch changes only `bank/`. Nothing is written until you apply it with the printed
+`copyholder apply -C <workspace> …` command. Details:
+[specs/005-bank-backport/contracts/cli.md](specs/005-bank-backport/contracts/cli.md).
+
 ## View and apply
 
 ```sh

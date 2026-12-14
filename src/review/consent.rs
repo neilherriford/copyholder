@@ -57,17 +57,29 @@ fn kb(bytes: usize) -> String {
     format!("{:.1} KB", bytes as f64 / 1024.0)
 }
 
-/// The preview (contracts/cli.md "Consent preview").
+/// The preview for `review` (specs/003-review-patch contracts/cli.md "Consent preview").
 #[must_use]
 pub fn preview(provider: Provider, model: &str, sources: &Sources) -> String {
-    let mut out = format!("review will send to {provider} ({model}):\n");
     let (bank, others): (Vec<_>, Vec<_>) = sources.all.iter().partition(|s| s.path.starts_with(BANK_DIR));
-    for s in others {
-        let _ = writeln!(out, "  {:<42} {:>9}", s.path.display().to_string(), kb(s.text.len()));
-    }
+    let mut items: Vec<(String, usize)> = others.iter().map(|s| (s.path.display().to_string(), s.text.len())).collect();
     if !bank.is_empty() {
-        let label = format!("{BANK_DIR}/ ({} file{})", bank.len(), if bank.len() == 1 { "" } else { "s" });
-        let _ = writeln!(out, "  {label:<42} {:>9}", kb(bank.iter().map(|s| s.text.len()).sum()));
+        items.push((bank_label(bank.len()), bank.iter().map(|s| s.text.len()).sum()));
+    }
+    preview_items("review", provider, model, &items)
+}
+
+/// `bank/ (N files)`.
+#[must_use]
+pub fn bank_label(files: usize) -> String {
+    format!("{BANK_DIR}/ ({files} file{})", if files == 1 { "" } else { "s" })
+}
+
+/// A preview listing each item that `command` will send, with its size.
+#[must_use]
+pub fn preview_items(command: &str, provider: Provider, model: &str, items: &[(String, usize)]) -> String {
+    let mut out = format!("{command} will send to {provider} ({model}):\n");
+    for (label, bytes) in items {
+        let _ = writeln!(out, "  {label:<42} {:>9}", kb(*bytes));
     }
     out.push_str("send? [y/N] ");
     out
@@ -204,5 +216,10 @@ pub(crate) mod tests {
         assert!(p.contains("  a/b/resume.markdown") && p.contains("2.0 KB"), "{p}");
         assert!(p.contains("bank/ (2 files)"), "{p}");
         assert!(p.ends_with("send? [y/N] "));
+        let b = preview_items("bank", Provider::Ollama, "m", &[("3 candidate lines from r.md".into(), 410), (bank_label(1), 10)]);
+        assert_eq!(
+            b,
+            "bank will send to ollama (m):\n  3 candidate lines from r.md                   0.4 KB\n  bank/ (1 file)                                0.0 KB\nsend? [y/N] "
+        );
     }
 }

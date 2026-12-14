@@ -78,17 +78,17 @@ pub fn check(file: &str, old: &str, new: &str, patch: &str) -> Result<(), Error>
     if applied == new { Ok(()) } else { Err(fail("applying it gives different text".into())) }
 }
 
-/// Writes `patch` beside `document` as `<stem>.review.patch`, or the lowest free
-/// `<stem>.review-N.patch`, never replacing a file.
+/// Writes `patch` beside `document` as `<stem>.<suffix>.patch`, or the lowest free
+/// `<stem>.<suffix>-N.patch`, never replacing a file.
 ///
 /// # Errors
 /// [`Error::Write`].
-pub fn write(document: &Path, patch: &str) -> Result<PathBuf, Error> {
+pub fn write(document: &Path, patch: &str, suffix: &str) -> Result<PathBuf, Error> {
     let dir = document.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let stem = document.file_stem().map_or_else(|| "document".into(), |s| s.to_string_lossy().into_owned());
     let fail = |at: &Path, source| Error::Write { path: at.to_path_buf(), source };
     for n in 1.. {
-        let name = if n == 1 { format!("{stem}.review.patch") } else { format!("{stem}.review-{n}.patch") };
+        let name = if n == 1 { format!("{stem}.{suffix}.patch") } else { format!("{stem}.{suffix}-{n}.patch") };
         let target = dir.join(name);
         if target.symlink_metadata().is_ok() {
             continue;
@@ -152,18 +152,19 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let doc = dir.path().join("resume.markdown");
         std::fs::write(&doc, DOC).unwrap();
-        let first = write(&doc, "p1").unwrap();
-        let second = write(&doc, "p2").unwrap();
+        let first = write(&doc, "p1", "review").unwrap();
+        let second = write(&doc, "p2", "review").unwrap();
         std::fs::remove_file(&first).unwrap();
         std::fs::write(dir.path().join("resume.review-3.patch"), "mine").unwrap();
-        let third = write(&doc, "p3").unwrap();
-        let fourth = write(&doc, "p4").unwrap();
+        let third = write(&doc, "p3", "review").unwrap();
+        let fourth = write(&doc, "p4", "review").unwrap();
         assert_eq!(second.file_name().unwrap(), "resume.review-2.patch");
         assert_eq!(third.file_name().unwrap(), "resume.review.patch", "the lowest free name");
         assert_eq!(fourth.file_name().unwrap(), "resume.review-4.patch");
+        assert_eq!(write(&doc, "b", "bank").unwrap().file_name().unwrap(), "resume.bank.patch", "bank and review names don't collide");
         assert_eq!(std::fs::read_to_string(dir.path().join("resume.review-3.patch")).unwrap(), "mine");
         assert_eq!(std::fs::read_to_string(&doc).unwrap(), DOC);
-        let e = write(&dir.path().join("missing/x.markdown"), "p").unwrap_err();
+        let e = write(&dir.path().join("missing/x.markdown"), "p", "review").unwrap_err();
         assert!(matches!(e, Error::Write { .. }));
         let dropped = Checked { verdict: Verdict::Dropped { reason: "x".into() }, ..kept(0, 1, "a", "b", false) };
         assert_eq!(source_label(&dropped), "");

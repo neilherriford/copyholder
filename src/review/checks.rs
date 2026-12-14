@@ -54,7 +54,7 @@ fn added_lines(change: &Change) -> Vec<&str> {
 }
 
 /// Whether `needle` occurs in `hay` as whole words, ignoring case.
-fn contains_word(hay: &str, needle: &str) -> bool {
+pub(crate) fn contains_word(hay: &str, needle: &str) -> bool {
     let (hay, needle) = (hay.to_lowercase(), needle.to_lowercase());
     if needle.is_empty() {
         return false;
@@ -100,7 +100,7 @@ pub fn quote_line(text: &str, quote: &str) -> Option<usize> {
     t.find(q).map(|i| map[i])
 }
 
-fn strip_markup(line: &str) -> String {
+pub(crate) fn strip_markup(line: &str) -> String {
     let mut s = line.trim_start().to_string();
     while let Some(i) = s.find("](") {
         let end = s[i..].find(')').map_or(s.len(), |j| i + j + 1);
@@ -142,14 +142,25 @@ pub fn tokens(line: &str) -> Vec<(String, bool)> {
     out
 }
 
+/// The tokens of `lines` that state facts, digits first: those with a digit, then capitalised
+/// words that don't start a sentence (except "I" and words of the application folder's name).
+pub(crate) fn fact_words(lines: &[&str], folder: &HashSet<&str>) -> Vec<String> {
+    let toks: Vec<(String, bool)> = lines.iter().flat_map(|l| tokens(l)).collect();
+    let digits = toks.iter().filter(|(t, _)| t.chars().any(|c| c.is_ascii_digit()));
+    let names = toks.iter().filter(|(t, initial)| {
+        !initial && t != "I" && t.chars().next().is_some_and(char::is_uppercase) && !folder.contains(t.to_lowercase().as_str())
+    });
+    digits.chain(names).map(|(t, _)| t.clone()).collect()
+}
+
+/// The lowercased tokens of every line of `texts`.
+pub(crate) fn token_set<'a>(texts: impl IntoIterator<Item = &'a str>) -> HashSet<String> {
+    texts.into_iter().flat_map(|t| t.lines().flat_map(tokens).map(|(w, _)| w.to_lowercase()).collect::<Vec<_>>()).collect()
+}
+
 /// The facts a change may add: tokens of the bank, the work history and the document.
 fn fact_tokens(sources: &Sources) -> HashSet<String> {
-    sources
-        .all
-        .iter()
-        .filter(|s| s.kind.backs_facts())
-        .flat_map(|s| s.text.lines().flat_map(tokens).map(|(t, _)| t.to_lowercase()).collect::<Vec<_>>())
-        .collect()
+    token_set(sources.all.iter().filter(|s| s.kind.backs_facts()).map(|s| s.text.as_str()))
 }
 
 struct Rules<'a> {
@@ -170,19 +181,7 @@ impl Rules<'_> {
     }
 
     fn invented(&self, added: &[&str]) -> Option<Verdict> {
-        let toks: Vec<(String, bool)> = added.iter().flat_map(|l| tokens(l)).collect();
-        let unknown = |t: &str| !self.facts.contains(&t.to_lowercase());
-        let digit = toks.iter().find(|(t, _)| t.chars().any(|c| c.is_ascii_digit()) && unknown(t));
-        let name = || {
-            toks.iter().find(|(t, initial)| {
-                !initial
-                    && t != "I"
-                    && t.chars().next().is_some_and(char::is_uppercase)
-                    && unknown(t)
-                    && !self.folder.contains(t.to_lowercase().as_str())
-            })
-        };
-        let (t, _) = digit.or_else(name)?;
+        let t = fact_words(added, &self.folder).into_iter().find(|t| !self.facts.contains(&t.to_lowercase()))?;
         Some(Self::drop(format!("\"{t}\" is in neither the bank nor the document")))
     }
 

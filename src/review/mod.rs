@@ -63,7 +63,7 @@ impl Outcome {
     }
 }
 
-fn provider<'a>(config: &ReviewConfig, env: &Env<'a>) -> Result<Box<dyn Provider + 'a>, Error> {
+pub(crate) fn provider<'a>(config: &ReviewConfig, env: &Env<'a>) -> Result<Box<dyn Provider + 'a>, Error> {
     let http = |name| Http {
         transport: env.transport,
         sleep: env.sleep,
@@ -88,18 +88,25 @@ fn provider<'a>(config: &ReviewConfig, env: &Env<'a>) -> Result<Box<dyn Provider
 }
 
 /// Sends the prompt, asking once more if the answer is truncated or malformed.
-fn ask_model(p: &dyn Provider, prompt: &prompt::Prompt, progress: &mut dyn Progress, waiting: &str) -> Result<answer::Answer, Error> {
-    let schema = answer::schema();
+/// Sends `prompt`, asking once more if the answer is cut off or doesn't parse.
+pub(crate) fn ask_model<T>(
+    p: &dyn Provider,
+    prompt: &prompt::Prompt,
+    schema: &serde_json::Value,
+    parse: fn(&str) -> Result<T, String>,
+    progress: &mut dyn Progress,
+    waiting: &str,
+) -> Result<T, Error> {
     let mut problem = String::new();
     for attempt in 0..2 {
         if attempt > 0 {
             progress.step(&format!("the answer was unusable ({problem}); asking once more"));
         }
         progress.start(waiting);
-        let reply = p.send(prompt, &schema);
+        let reply = p.send(prompt, schema);
         progress.finish();
         problem = match reply? {
-            Reply::Text(text) => match answer::parse(&text) {
+            Reply::Text(text) => match parse(&text) {
                 Ok(a) => return Ok(a),
                 Err(e) => e,
             },
@@ -129,7 +136,7 @@ pub fn review(document: &Path, env: &mut Env<'_>) -> Result<Outcome, Error> {
         return Err(Error::TooLarge { estimate, limit: config.input_limit() });
     }
     let model = provider(&config, env)?;
-    let instructions = prompt::instructions(&locations)?;
+    let instructions = prompt::instructions(&locations, "review")?;
     // 4. Consent.
     let record = ConsentRecord { workspace: root.clone(), provider: config.provider, model: config.model.clone() };
     let preview = consent::preview(config.provider, &config.model, &sources);
@@ -139,7 +146,8 @@ pub fn review(document: &Path, env: &mut Env<'_>) -> Result<Outcome, Error> {
     #[allow(clippy::cast_precision_loss)] // sizes far below 2^52 bytes
     let kb = sources.size() as f64 / 1024.0;
     let waiting = format!("sent {} files ({kb:.1} KB) to {}; waiting for the answer", sources.all.len(), model.label());
-    let answer = ask_model(model.as_ref(), &prompt::render(&instructions, &sources), env.progress, &waiting)?;
+    let rendered = prompt::render(&instructions, &sources);
+    let answer = ask_model(model.as_ref(), &rendered, &answer::schema(), answer::parse, env.progress, &waiting)?;
     let n = answer.changes.len();
     env.progress.step(&format!("the model suggested {n} change{}; checking {}", if n == 1 { "" } else { "s" }, if n == 1 { "it" } else { "them" }));
     // 6. Check each change.
@@ -153,7 +161,7 @@ pub fn review(document: &Path, env: &mut Env<'_>) -> Result<Outcome, Error> {
         let file = doc.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let text = patch::build(&file, &model.label(), old, &new, &kept);
         patch::check(&file, old, &new, &text)?;
-        written = Some(patch::write(&doc, &text)?);
+        written = Some(patch::write(&doc, &text, "review")?);
     }
     Ok(Outcome {
         observations: answer.observations,

@@ -5,6 +5,7 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 
+use copyholder::bank;
 use copyholder::error::{Error, Warning};
 use copyholder::patch::apply::{self as patch_apply, ApplyOptions};
 use copyholder::patch::{self, Answer, Clipboard, Prompt, ViewOptions};
@@ -83,6 +84,15 @@ enum Command {
         /// A patch file (or - for stdin).
         patch: String,
     },
+    /// Suggest a tailored document's new wording for the bank, as a patch beside it.
+    Bank {
+        /// The tailored markdown document, inside an application folder.
+        document: PathBuf,
+        /// Agree to send the candidate lines and the bank to the configured provider and model
+        /// without asking.
+        #[arg(long)]
+        yes: bool,
+    },
     /// Create a fake sample workspace to compare reviews against.
     Sample {
         /// The folder to create it in (created if missing).
@@ -94,7 +104,8 @@ fn project_dirs() -> Option<directories::ProjectDirs> {
     directories::ProjectDirs::from("", "", "copyholder")
 }
 
-fn review_command(document: &Path, yes: bool) -> ExitCode {
+/// Runs `run` with the real environment, then prints its warnings and report.
+fn model_command(yes: bool, run: impl FnOnce(&mut Env<'_>) -> Result<(Vec<String>, String), Error>) -> ExitCode {
     let data = std::env::var_os("COPYHOLDER_DATA_DIR")
         .map(PathBuf::from)
         .or_else(|| project_dirs().map(|d| d.data_dir().to_path_buf()));
@@ -118,16 +129,30 @@ fn review_command(document: &Path, yes: bool) -> ExitCode {
         user_dir: project_dirs().map(|d| d.config_dir().to_path_buf()),
         progress: &mut progress,
     };
-    match review::review(document, &mut env) {
-        Ok(outcome) => {
-            for w in &outcome.warnings {
+    match run(&mut env) {
+        Ok((warnings, report)) => {
+            for w in &warnings {
                 eprintln!("warning: {w}\n  help: add a `## NEVER USE` heading, even an empty one");
             }
-            print!("{}", review::report(&outcome, document));
+            print!("{report}");
             ExitCode::SUCCESS
         }
         Err(e) => print_error(&e),
     }
+}
+
+fn review_command(document: &Path, yes: bool) -> ExitCode {
+    model_command(yes, |env| review::review(document, env).map(|o| (o.warnings.clone(), review::report(&o, document))))
+}
+
+fn bank_command(document: &Path, yes: bool) -> ExitCode {
+    model_command(yes, |env| {
+        let outcome = bank::bank(document, env)?;
+        let cwd = std::env::current_dir().map_err(|source| Error::Read { path: ".".into(), source })?;
+        let cwd = std::fs::canonicalize(&cwd).unwrap_or(cwd);
+        let root = bank::relative(&cwd, &outcome.root);
+        Ok((outcome.warnings.clone(), bank::report(&outcome, document, &root)))
+    })
 }
 
 fn file_name(path: &Path) -> String {
@@ -278,6 +303,7 @@ fn main() -> ExitCode {
         }),
         Command::Start { company, position } => workspace_command(|ws| workspace::start(ws, &company, &position)),
         Command::Review { document, yes } => review_command(&document, yes),
+        Command::Bank { document, yes } => bank_command(&document, yes),
         Command::View { display_only, plain, context, show_whitespace, files } => {
             use std::io::IsTerminal;
             let forced = std::env::var_os("CLICOLOR_FORCE").is_some_and(|v| v != "0");

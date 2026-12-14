@@ -103,18 +103,22 @@ pub fn schema() -> Value {
     })
 }
 
+/// `text` without a markdown code fence around it, if it has one.
+pub(crate) fn strip_fence(text: &str) -> &str {
+    let t = text.trim();
+    t.strip_prefix("```json")
+        .or_else(|| t.strip_prefix("```"))
+        .and_then(|r| r.trim_end().strip_suffix("```"))
+        .unwrap_or(t)
+        .trim()
+}
+
 /// Parses an answer. Tolerates a markdown code fence around the JSON.
 ///
 /// # Errors
 /// A description of what's wrong, for [`crate::error::Error::BadAnswer`].
 pub fn parse(text: &str) -> Result<Answer, String> {
-    let t = text.trim();
-    let t = t
-        .strip_prefix("```json")
-        .or_else(|| t.strip_prefix("```"))
-        .and_then(|r| r.trim_end().strip_suffix("```"))
-        .unwrap_or(t);
-    let raw: RawAnswer = serde_json::from_str(t.trim()).map_err(|e| format!("not the expected JSON: {e}"))?;
+    let raw: RawAnswer = serde_json::from_str(strip_fence(text)).map_err(|e| format!("not the expected JSON: {e}"))?;
     Ok(Answer {
         observations: raw.observations,
         actions: raw.actions,
