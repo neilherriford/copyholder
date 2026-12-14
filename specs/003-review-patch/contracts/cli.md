@@ -84,6 +84,9 @@ dropped:
 wrote resume.review.patch (2 changes); apply with: git apply resume.review.patch
 ```
 
+Feature 4 replaced this last line with `view`/`apply` commands
+([its contract](../../004-view-apply/contracts/cli.md)).
+
 When no change survives the checks, the last line is `no changes to suggest` and no file is
 written.
 
@@ -106,5 +109,4 @@ copyholder review of resume.markdown: anthropic claude-opus-5-5
 | Input too large (gives the estimated size and the limit), or a local model read less than was sent | Edge Cases |
 | Network failure, rate limit after retries, provider error, refusal | Edge Cases |
 | Unusable answer after one retry | Edge Cases |
-| `git` not found | Edge Cases |
-| The patch fails `git apply --check` | FR-009 |
+| The patch fails the apply check (Feature 4: copyholder's own apply; the `git` error is gone) | FR-009 |

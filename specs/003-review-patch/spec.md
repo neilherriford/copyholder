@@ -189,8 +189,8 @@ again over an existing sample creates nothing.
 - **Not a git repository**: works the same; the patch check does not need a repository.
 - **A patch from an earlier review already present**: it is never overwritten; the new patch gets
   the next free name (`resume.review-2.patch`, …).
-- **`git` not installed**: an error before consent is asked or anything is sent, since no patch
-  could be checked.
+- **`git` not installed**: no longer matters; replaced by Feature 4 (research R6), which checks
+  with copyholder's own `apply`.
 
 ## Requirements *(mandatory)*
 
@@ -220,7 +220,7 @@ again over an existing sample creates nothing.
 - **FR-008**: The model MUST be instructed to prefer bank items over new wording; a change that
   adds a bank item MUST add it verbatim.
 - **FR-009**: The patch MUST be a unified diff against the document, MUST pass
-  `git apply --check`, and MUST start with notes listing each change's source and any flag
+  `copyholder apply --check` (was `git apply --check`; changed by Feature 4), and MUST start with notes listing each change's source and any flag
   (a bank item added with different wording is flagged). A patch that fails the check is not
   written.
 - **FR-010**: Observations and recommended actions MUST print on standard output; dropped and
@@ -248,7 +248,8 @@ again over an existing sample creates nothing.
 
 ### Measurable Outcomes
 
-- **SC-001**: Every patch written passes `git apply --check` against its document.
+- **SC-001**: Every patch written passes `copyholder apply --check` against its document
+  (Feature 4; was `git apply --check`).
 - **SC-002**: Across all scenarios, no document or other existing file changes, byte for byte.
 - **SC-003**: Across a test set of model answers seeded with NEVER USE items, no written patch has
   an added line containing one.

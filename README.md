@@ -25,8 +25,9 @@ run from any folder inside the workspace (the nearest folder holding `bank/`). D
 
 ```sh
 copyholder review acme-inc/staff-engineer/resume.markdown   # writes resume.review.patch beside it
-git -C acme-inc/staff-engineer apply resume.review.patch    # if you like the changes
 ```
+
+It ends by printing the `view` and `apply` commands for the patch it wrote.
 
 `review` sends the document, the bank, `jd.markdown` and (if not empty) `about.markdown` to a
 language model and writes its suggestions as a patch. The document itself is never changed.
@@ -61,6 +62,20 @@ user data folder (`$COPYHOLDER_DATA_DIR` overrides it).
 describing what a good review does. Use it to compare models and prompts. To change the
 instructions, put your own `prompts/review.md` in `.copyholder/`. Details:
 [specs/003-review-patch/spec.md](specs/003-review-patch/spec.md).
+
+## View and apply
+
+```sh
+copyholder view acme-inc/staff-engineer/resume.review.patch      # notes, then old above new, word by word
+copyholder apply -C acme-inc/staff-engineer acme-inc/staff-engineer/resume.review.patch
+copyholder apply -i -C acme-inc/staff-engineer acme-inc/staff-engineer/resume.review.patch  # ask per change
+```
+
+These work as in [bodge](https://github.com/neilherriford/bodge) (`view --plain`, `--context [N]`,
+`--show-whitespace`, `--display-only`; `apply -p N`, `--check`, `-R`, `-C DIR`) and take any
+unified diff, not only review patches. `view OLD NEW` compares two files. `apply` writes every
+file or none, and needs no git. Details:
+[specs/004-view-apply/contracts/cli.md](specs/004-view-apply/contracts/cli.md).
 
 ## Render a document to PDF
 
@@ -116,6 +131,8 @@ a bundled US English dictionary. To accept more words, list them one per line in
 Render records live in the platform cache folder, or in `$COPYHOLDER_CACHE_DIR` if it is set.
 
 ## Licenses
+
+`src/patch/` is ported from bodge (MIT License, Copyright (c) 2026 Neil Herriford).
 
 Bundled fonts: Latin Modern Roman and TeX Gyre Heros, under the GUST Font License
 (`assets/fonts/LICENSE-GUST-FONT.txt`). Bundled dictionary: SCOWL-derived en_US Hunspell

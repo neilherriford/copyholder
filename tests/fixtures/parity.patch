@@ -1,0 +1,18 @@
+--- a/foo.markdown
++++ b/foo.markdown
+@@ -1,10 +1,11 @@
+ Foo Bar
+ =======
+ 
+-Foo Bar led the Qux Corp payments team for three years, shipping a new ledger, a reconciliation service and an on-call rotation that cut pages in half.
++Foo Bar led the Corge Systems payments team for four years, shipping a ledger, a reconciliation service and an on-call rotation that halved pages.
+ 
+-- Built the billing API.
+-- Ran the weekly design review.
++- Built the idempotent billing API.
++- Ran the weekly design review with the platform team.
++- Mentored two engineers.
+ 
+-Keeps	notes with a tab. 
++Keeps notes with a tab.
+ The end.

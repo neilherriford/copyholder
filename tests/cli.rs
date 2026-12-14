@@ -209,16 +209,128 @@ fn sample_then_review_writes_a_patch_that_applies() {
     let out = review("data-b", true);
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
-    assert!(stdout.ends_with(
-        "wrote resume.review.patch (1 change); apply with: git -C corge-systems/senior-backend-engineer apply resume.review.patch\n"
-    ), "{stdout}");
+    let p = "corge-systems/senior-backend-engineer/resume.review.patch";
+    assert!(stdout.ends_with(&format!(
+        "wrote resume.review.patch (1 change)\n  view:  copyholder view {p}\n  apply: copyholder apply -C corge-systems/senior-backend-engineer {p}\n"
+    )), "{stdout}");
     assert_eq!(server.join().unwrap(), 2, "one /api/show and one /api/chat");
     assert_eq!(std::fs::read(app.join("resume.markdown")).unwrap(), before, "the document is unchanged");
-    let check = std::process::Command::new("git")
-        .args(["apply", "--check", "resume.review.patch"])
-        .current_dir(&app)
-        .env("GIT_CEILING_DIRECTORIES", dir.path())
-        .output()
-        .unwrap();
-    assert!(check.status.success(), "{}", String::from_utf8_lossy(&check.stderr));
+
+    // The printed commands work as printed, from the same folder (US3).
+    let printed = |prefix: &str| -> Vec<String> {
+        let line = stdout.lines().find_map(|l| l.trim().strip_prefix(prefix)).unwrap();
+        line.split_whitespace().skip(1).map(String::from).collect()
+    };
+    let shown = Command::cargo_bin("copyholder").unwrap().current_dir(&ws).args(printed("view:")).arg("--display-only").output().unwrap();
+    assert!(shown.status.success());
+    assert!(String::from_utf8_lossy(&shown.stdout).starts_with("copyholder review of resume.markdown"));
+    let applied = Command::cargo_bin("copyholder").unwrap().current_dir(&ws).args(printed("apply:")).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&applied.stdout), "patched resume.markdown\n", "{}", String::from_utf8_lossy(&applied.stderr));
+    assert!(std::fs::read_to_string(app.join("resume.markdown")).unwrap().contains(bullet));
+}
+
+fn view(args: &[&str]) -> (i32, String, String) {
+    let out = Command::cargo_bin("copyholder").unwrap().arg("view").args(args).env_remove("CLICOLOR_FORCE").output().unwrap();
+    (out.status.code().unwrap_or(-1), String::from_utf8_lossy(&out.stdout).into(), String::from_utf8_lossy(&out.stderr).into())
+}
+
+#[test]
+fn view_matches_bodge_on_the_parity_fixture() {
+    for (args, expected) in [
+        (vec![], "parity.expected"),
+        (vec!["--context", "5"], "parity-context5.expected"),
+        (vec!["--show-whitespace"], "parity-whitespace.expected"),
+    ] {
+        let mut all = vec!["--plain", "--display-only"];
+        all.extend(args);
+        all.push("tests/fixtures/parity.patch");
+        let (code, out, err) = view(&all);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(out, std::fs::read_to_string(format!("tests/fixtures/{expected}")).unwrap(), "{expected}");
+    }
+}
+
+#[test]
+fn view_piped_has_no_color_and_reads_stdin() {
+    let patch = std::fs::read_to_string("tests/fixtures/parity.patch").unwrap();
+    let out = Command::cargo_bin("copyholder").unwrap().args(["view", "--display-only", "-"])
+        .env_remove("CLICOLOR_FORCE").write_stdin(patch).output().unwrap();
+    assert!(out.status.success());
+    assert_eq!(String::from_utf8_lossy(&out.stdout), std::fs::read_to_string("tests/fixtures/parity.expected").unwrap());
+}
+
+#[test]
+fn view_errors_and_usage() {
+    let (code, _, err) = view(&["--display-only", "no/such.patch"]);
+    assert_eq!(code, 1);
+    assert!(err.starts_with("error: can't read no/such.patch: ") && err.contains("help: check the path"), "{err}");
+    assert_eq!(view(&["--context", "4", "x.patch"]).0, 2);
+}
+
+/// SC-003: unchanged words on a paired line start in the same column on both lines.
+#[test]
+fn view_lines_up_unchanged_words() {
+    let dir = tempfile::tempdir().unwrap();
+    let (old, new) = (dir.path().join("old.md"), dir.path().join("new.md"));
+    std::fs::write(&old, "Foo Bar led the Qux Corp payments team for three years and cut pages in half.\n").unwrap();
+    std::fs::write(&new, "Foo Bar led the Corge Systems payments team for four years and halved pages.\n").unwrap();
+    let (code, out, _) = view(&["--plain", "--display-only", old.to_str().unwrap(), new.to_str().unwrap()]);
+    assert_eq!(code, 0);
+    let lines: Vec<&str> = out.lines().collect();
+    let words = |l: &str| -> Vec<(usize, String)> {
+        let chars: Vec<char> = l.chars().collect();
+        let mut v = vec![];
+        let mut i = 1;
+        while i < chars.len() {
+            if chars[i] == ' ' { i += 1; continue; }
+            let start = i;
+            while i < chars.len() && chars[i] != ' ' { i += 1; }
+            v.push((start, chars[start..i].iter().collect()));
+        }
+        v
+    };
+    let (a, b) = (words(lines[0]), words(lines[1]));
+    let (aw, bw): (Vec<&String>, Vec<&String>) = (a.iter().map(|w| &w.1).collect(), b.iter().map(|w| &w.1).collect());
+    let mut checked = 0;
+    for op in similar::capture_diff_slices(similar::Algorithm::Myers, &aw, &bw) {
+        if let similar::DiffOp::Equal { old_index, new_index, len } = op {
+            for k in 0..len {
+                assert_eq!(a[old_index + k].0, b[new_index + k].0, "{} in\n{out}", a[old_index + k].1);
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked >= 8, "{out}");
+}
+
+fn apply_in(dir: &std::path::Path, args: &[&str]) -> (i32, String, String) {
+    let out = Command::cargo_bin("copyholder").unwrap().current_dir(dir).arg("apply").args(args).output().unwrap();
+    (out.status.code().unwrap_or(-1), String::from_utf8_lossy(&out.stdout).into(), String::from_utf8_lossy(&out.stderr).into())
+}
+
+#[test]
+fn apply_then_again_then_reverse() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("f.md"), "one\ntwo\nthree\n").unwrap();
+    std::fs::write(dir.path().join("p.patch"), "--- a/f.md\n+++ b/f.md\n@@ -1,3 +1,3 @@\n one\n-two\n+TWO\n three\n").unwrap();
+    assert_eq!(apply_in(dir.path(), &["--check", "p.patch"]).1, "would patch f.md\n");
+    assert_eq!(apply_in(dir.path(), &["p.patch"]), (0, "patched f.md\n".into(), String::new()));
+    let (code, _, err) = apply_in(dir.path(), &["p.patch"]);
+    assert_eq!(code, 1);
+    assert!(err.contains("error: f.md: change at line 1 doesn't match the file\n  help: it looks already applied; undo with -R"), "{err}");
+    assert_eq!(apply_in(dir.path(), &["-R", "p.patch"]).0, 0);
+    assert_eq!(std::fs::read_to_string(dir.path().join("f.md")).unwrap(), "one\ntwo\nthree\n");
+}
+
+#[test]
+fn apply_usage_and_interactive_errors() {
+    let dir = tempfile::tempdir().unwrap();
+    assert_eq!(apply_in(dir.path(), &["-p", "x", "p.patch"]).0, 2);
+    let (code, _, err) = apply_in(dir.path(), &["-i", "-"]);
+    assert_eq!(code, 1);
+    assert!(err.contains("-i can't read the patch from stdin"), "{err}");
+    std::fs::write(dir.path().join("p.patch"), "--- a/f.md\n+++ b/f.md\n@@ -1 +1 @@\n-a\n+b\n").unwrap();
+    let (code, _, err) = apply_in(dir.path(), &["-i", "p.patch"]);
+    assert_eq!(code, 1);
+    assert!(err.contains("-i needs a terminal"), "{err}");
 }

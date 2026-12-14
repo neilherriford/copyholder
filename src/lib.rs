@@ -4,6 +4,7 @@ pub mod cache;
 pub mod document;
 pub mod error;
 pub mod layout;
+pub mod patch;
 pub mod pdf;
 pub mod render;
 pub mod review;

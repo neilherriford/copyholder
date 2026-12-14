@@ -158,11 +158,50 @@ pub enum Error {
     #[error("the model's answer was unusable twice: {message}")]
     BadAnswer { message: String },
 
-    #[error("`git` was not found")]
-    GitMissing,
-
-    #[error("the patch for {} failed `git apply --check`: {message}", path.display())]
+    #[error("the patch for {} doesn't apply cleanly: {message}", path.display())]
     PatchCheck { path: PathBuf, message: String },
+
+    // view and apply (specs/004-view-apply contracts/cli.md "Errors")
+    #[error("can't read {path}: {source}")]
+    PatchRead { path: String, source: std::io::Error },
+
+    #[error("{path} isn't a patch: {reason}")]
+    NotAPatch { path: String, reason: String },
+
+    #[error("{file}: reversing a copy isn't supported")]
+    ReverseCopy { file: String },
+
+    #[error("{file}: binary patches aren't supported")]
+    BinaryPatch { file: String },
+
+    #[error("{file}: unsafe path in patch")]
+    UnsafePath { file: String },
+
+    #[error("{file}: change at line {line} doesn't match the file")]
+    HunkFailed { file: String, line: usize, already_applied: bool },
+
+    #[error("{file}: no such file")]
+    NoSuchFile { file: String },
+
+    #[error("{file}: already exists")]
+    AlreadyExists { file: String },
+
+    #[error("can't write {file}: {source}{}", replaced_suffix(replaced))]
+    PatchWrite { file: String, source: std::io::Error, replaced: Vec<String> },
+
+    #[error("-i needs a terminal")]
+    NeedsTerminal,
+
+    #[error("-i can't read the patch from stdin")]
+    InteractiveStdin,
+
+    /// Every failure of one `apply`, in patch order; never empty.
+    #[error("{}", failures.iter().map(ToString::to_string).collect::<Vec<_>>().join("\nerror: "))]
+    Apply { failures: Vec<Error> },
+}
+
+fn replaced_suffix(replaced: &[String]) -> String {
+    if replaced.is_empty() { String::new() } else { format!(" (already replaced: {})", replaced.join(", ")) }
 }
 
 fn list_paths(paths: &[PathBuf]) -> String {
@@ -262,7 +301,8 @@ impl Error {
                  adds what is missing"
                     .into()
             }
-            Self::NoConfig { .. } | Self::Config { .. } | Self::KeyInConfig { .. } | Self::KeyMissing { .. } | Self::NoBank { .. } | Self::MissingJob { .. } | Self::NoConsent { .. } | Self::TooLarge { .. } | Self::ContextTooBig { .. } | Self::InputCutOff { .. } | Self::Network { .. } | Self::RateLimited { .. } | Self::Provider { .. } | Self::Refused { .. } | Self::BadAnswer { .. } | Self::GitMissing | Self::PatchCheck { .. } => self.review_help(),
+            Self::NoConfig { .. } | Self::Config { .. } | Self::KeyInConfig { .. } | Self::KeyMissing { .. } | Self::NoBank { .. } | Self::MissingJob { .. } | Self::NoConsent { .. } | Self::TooLarge { .. } | Self::ContextTooBig { .. } | Self::InputCutOff { .. } | Self::Network { .. } | Self::RateLimited { .. } | Self::Provider { .. } | Self::Refused { .. } | Self::BadAnswer { .. } | Self::PatchCheck { .. } => self.review_help(),
+            _ => self.patch_help(),
         }
     }
 }
@@ -314,8 +354,36 @@ impl Error {
             Self::BadAnswer { .. } => {
                 "review again; if it keeps happening, try a larger model or a lower temperature".into()
             }
-            Self::GitMissing => "install git; review uses `git apply --check` to test the patch".into(),
             Self::PatchCheck { .. } => "this is a bug in copyholder; please report it".into(),
+            _ => String::new(),
+        }
+    }
+}
+
+impl Error {
+    /// Help for the view and apply errors (specs/004-view-apply contracts/cli.md "Errors").
+    fn patch_help(&self) -> String {
+        match self {
+            Self::PatchRead { .. } => "check the path".into(),
+            Self::NotAPatch { .. } => "pass a unified diff, e.g. from `review` or `git diff`".into(),
+            Self::BinaryPatch { .. } => "apply it with git".into(),
+            Self::ReverseCopy { .. } => "delete the copy instead".into(),
+            Self::UnsafePath { .. } => "paths must be relative, without `..`".into(),
+            Self::HunkFailed { already_applied: true, .. } => "it looks already applied; undo with -R".into(),
+            Self::HunkFailed { .. } => "the file changed since the patch was made; re-run `review`".into(),
+            Self::NoSuchFile { .. } => "check `-C` and `-p`".into(),
+            Self::AlreadyExists { .. } => "move it aside".into(),
+            Self::PatchWrite { replaced, .. } if replaced.is_empty() => {
+                "check permissions and free space; no file was changed".into()
+            }
+            Self::PatchWrite { .. } => {
+                "check permissions and free space; the files named were already replaced, so \
+                 undo them with -R on those files"
+                    .into()
+            }
+            Self::NeedsTerminal => "run it in a terminal, or apply the whole patch".into(),
+            Self::InteractiveStdin => "pass the patch file's path".into(),
+            Self::Apply { failures } => failures.first().map(Self::help).unwrap_or_default(),
             _ => String::new(),
         }
     }
@@ -473,8 +541,21 @@ mod tests {
             Error::Provider { provider: "a".into(), status: 500, message: "m".into() },
             Error::Refused { provider: "a".into(), category: "cyber".into() },
             Error::BadAnswer { message: "m".into() },
-            Error::GitMissing,
             Error::PatchCheck { path: p, message: "m".into() },
+            Error::PatchRead { path: "p".into(), source: io() },
+            Error::NotAPatch { path: "p".into(), reason: "r".into() },
+            Error::ReverseCopy { file: "f".into() },
+            Error::BinaryPatch { file: "f".into() },
+            Error::UnsafePath { file: "/f".into() },
+            Error::HunkFailed { file: "f".into(), line: 3, already_applied: true },
+            Error::HunkFailed { file: "f".into(), line: 3, already_applied: false },
+            Error::NoSuchFile { file: "f".into() },
+            Error::AlreadyExists { file: "f".into() },
+            Error::PatchWrite { file: "f".into(), source: io(), replaced: vec![] },
+            Error::PatchWrite { file: "f".into(), source: io(), replaced: vec!["g".into()] },
+            Error::NeedsTerminal,
+            Error::InteractiveStdin,
+            Error::Apply { failures: vec![Error::NoSuchFile { file: "f".into() }] },
         ];
         for e in all {
             assert!(!e.to_string().is_empty());
@@ -491,6 +572,20 @@ mod tests {
         assert!(Error::NoConsent { declined: true }.to_string().contains("declined"));
         assert!(Error::KeyMissing { var: "ANTHROPIC_API_KEY".into() }.help().contains("export ANTHROPIC_API_KEY="));
         assert!(Error::TooLarge { estimate: 20, limit: 10 }.to_string().contains("20 tokens"));
+    }
+
+    #[test]
+    fn apply_errors_list_every_failure_and_help_with_the_first() {
+        let e = Error::Apply {
+            failures: vec![
+                Error::HunkFailed { file: "a".into(), line: 2, already_applied: true },
+                Error::NoSuchFile { file: "b".into() },
+            ],
+        };
+        assert_eq!(e.to_string(), "a: change at line 2 doesn't match the file\nerror: b: no such file");
+        assert!(e.help().contains("-R"));
+        let w = Error::PatchWrite { file: "f".into(), source: std::io::Error::other("full"), replaced: vec!["g".into()] };
+        assert_eq!(w.to_string(), "can't write f: full (already replaced: g)");
     }
 
     #[test]

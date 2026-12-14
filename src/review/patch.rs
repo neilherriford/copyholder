@@ -1,13 +1,13 @@
 //! The patch: kept changes applied in memory, a unified diff with notes, checked with
-//! `git apply --check` on a copy, and written under the next free name (FR-009).
+//! copyholder's own `apply` on a copy, and written under the next free name (FR-009).
 
 use std::fmt::Write as _;
 use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use super::checks::{Checked, Verdict};
 use crate::error::Error;
+use crate::patch::apply::ApplyOptions;
 
 /// Applies the kept changes to `doc`. Changes must not overlap (the checks ensure it).
 #[must_use]
@@ -62,37 +62,20 @@ pub fn build(file: &str, label: &str, old: &str, new: &str, kept: &[&Checked]) -
     out
 }
 
-/// Fails with [`Error::GitMissing`] unless `git` can run.
+/// Applies `patch` with copyholder's own `apply` to a copy of `old` named `file`, and checks
+/// the result is `new` (specs/004-view-apply research R6).
 ///
 /// # Errors
-/// [`Error::GitMissing`].
-pub fn require_git() -> Result<(), Error> {
-    match Command::new("git").arg("--version").output() {
-        Ok(o) if o.status.success() => Ok(()),
-        _ => Err(Error::GitMissing),
-    }
-}
-
-/// Runs `git apply --check` for `patch` against a copy of `old` named `file`.
-///
-/// # Errors
-/// [`Error::PatchCheck`], [`Error::GitMissing`], or [`Error::Write`] for the temporary copy.
-pub fn git_check(file: &str, old: &str, patch: &str) -> Result<(), Error> {
+/// [`Error::PatchCheck`], or [`Error::Write`] for the temporary copy.
+pub fn check(file: &str, old: &str, new: &str, patch: &str) -> Result<(), Error> {
     let write = |source| Error::Write { path: PathBuf::from(file), source };
     let dir = tempfile::tempdir().map_err(write)?;
     std::fs::write(dir.path().join(file), old).map_err(write)?;
-    std::fs::write(dir.path().join("review.patch"), patch).map_err(write)?;
-    let out = Command::new("git")
-        .args(["apply", "--check", "review.patch"])
-        .current_dir(dir.path())
-        .env("GIT_CEILING_DIRECTORIES", dir.path())
-        .output()
-        .map_err(|_| Error::GitMissing)?;
-    if out.status.success() {
-        Ok(())
-    } else {
-        Err(Error::PatchCheck { path: file.into(), message: String::from_utf8_lossy(&out.stderr).trim().to_string() })
-    }
+    let fail = |message: String| Error::PatchCheck { path: file.into(), message };
+    let options = ApplyOptions { directory: Some(dir.path().to_path_buf()), ..ApplyOptions::default() };
+    crate::patch::apply::apply(patch, "the review patch", &options).map_err(|e| fail(e.to_string()))?;
+    let applied = std::fs::read_to_string(dir.path().join(file)).map_err(|e| fail(e.to_string()))?;
+    if applied == new { Ok(()) } else { Err(fail("applying it gives different text".into())) }
 }
 
 /// Writes `patch` beside `document` as `<stem>.review.patch`, or the lowest free
@@ -147,7 +130,7 @@ mod tests {
     }
 
     #[test]
-    fn the_patch_has_notes_and_passes_git_apply_check() {
+    fn the_patch_has_notes_and_applies() {
         let c = kept(3, 1, "- two\n", "- TWO\n", true);
         let new = apply(DOC, &[&c]);
         let patch = build("resume.markdown", "ollama qwen", DOC, &new, &[&c]);
@@ -157,10 +140,11 @@ mod tests {
             ),
             "{patch}"
         );
-        git_check("resume.markdown", DOC, &patch).unwrap();
-        let e = git_check("resume.markdown", "something else\n", &patch).unwrap_err();
+        check("resume.markdown", DOC, &new, &patch).unwrap();
+        let e = check("resume.markdown", "something else\n", &new, &patch).unwrap_err();
         assert!(matches!(e, Error::PatchCheck { .. }), "{e}");
-        require_git().unwrap();
+        let e = check("resume.markdown", DOC, "other\n", &patch).unwrap_err();
+        assert!(e.to_string().contains("different text"), "{e}");
     }
 
     #[test]

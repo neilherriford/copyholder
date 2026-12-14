@@ -13,8 +13,8 @@ are in [research.md](./research.md).
 
 **Language/Version**: unchanged (Rust 1.96, edition 2024)
 
-**Primary Dependencies**: adds `ureq` 3 (default rustls TLS), `serde_json` and `similar`. The
-`git` command must be installed (`git apply --check`).
+**Primary Dependencies**: adds `ureq` 3 (default rustls TLS), `serde_json` and `similar`.
+Feature 4 replaced the `git apply --check` step with copyholder's own apply, so `git` isn't needed.
 
 **Storage**: a patch file next to the document; consent records in the user data folder.
 
@@ -58,7 +58,7 @@ src/
     ├── prompt.rs             # prompt text
     ├── answer.rs             # JSON schema, parse Answer
     ├── checks.rs             # Verdict per change (contracts/model-answer.md)
-    ├── patch.rs              # apply, diff, notes, git check, next free name
+    ├── patch.rs              # apply, diff, notes, check (Feature 4: own apply), next free name
     ├── consent.rs            # records, preview, ask
     └── provider/
         ├── mod.rs            # Provider trait, Transport trait, retries

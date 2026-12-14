@@ -124,7 +124,6 @@ pub fn review(document: &Path, env: &mut Env<'_>) -> Result<Outcome, Error> {
     let locations = Locations { project: Locations::discover(doc_dir).project, user: env.user_dir.clone() };
     let config = ReviewConfig::load(&locations)?;
     // 3. Everything that can fail before sending, checked before consent is asked.
-    patch::require_git()?;
     let estimate = sources.size().div_ceil(3);
     if estimate > config.input_limit() {
         return Err(Error::TooLarge { estimate, limit: config.input_limit() });
@@ -153,7 +152,7 @@ pub fn review(document: &Path, env: &mut Env<'_>) -> Result<Outcome, Error> {
         let new = patch::apply(old, &kept);
         let file = doc.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let text = patch::build(&file, &model.label(), old, &new, &kept);
-        patch::git_check(&file, old, &text)?;
+        patch::check(&file, old, &new, &text)?;
         written = Some(patch::write(&doc, &text)?);
     }
     Ok(Outcome {
@@ -207,12 +206,17 @@ pub fn report(outcome: &Outcome, document: &Path) -> String {
         Some(path) => {
             let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
             let dir = document.parent().filter(|d| !d.as_os_str().is_empty() && *d != Path::new("."));
-            let apply = match dir {
-                Some(d) => format!("git -C {} apply {name}", d.display()),
-                None => format!("git apply {name}"),
+            // contracts/cli.md "Changes to `review`" (specs/004-view-apply research R7).
+            let (shown, apply) = match dir {
+                Some(d) => {
+                    let shown = d.join(&name).display().to_string();
+                    (shown.clone(), format!("-C {} {shown}", d.display()))
+                }
+                None => (name.clone(), name.clone()),
             };
             let n = kept.len();
-            let _ = writeln!(out, "wrote {name} ({n} change{}); apply with: {apply}", if n == 1 { "" } else { "s" });
+            let _ = writeln!(out, "wrote {name} ({n} change{})", if n == 1 { "" } else { "s" });
+            let _ = writeln!(out, "  view:  copyholder view {shown}\n  apply: copyholder apply {apply}");
         }
         None => out.push_str("no changes to suggest\n"),
     }
@@ -282,7 +286,7 @@ mod tests {
         let patch = out.patch.clone().unwrap();
         assert_eq!(patch, root.path().join(APP).canonicalize().unwrap().join("resume.review.patch"));
         let text = std::fs::read_to_string(&patch).unwrap();
-        patch::git_check("resume.markdown", DOC, &text).unwrap();
+        patch::check("resume.markdown", DOC, &DOC.replace("- Wrote docs.\n", "- Built the payments ledger.\n"), &text).unwrap();
         assert!(text.contains("+- Built the payments ledger."), "{text}");
         assert!(!text.contains("Kubernetes"), "SC-003");
         assert_eq!(out.kept().len(), 1);
@@ -291,7 +295,7 @@ mod tests {
         let r = report(&out, Path::new("qux/eng/resume.markdown"));
         assert_eq!(
             r,
-            "observations:\n  o\nactions:\n  a\nchanges:\n  1. line 7: source bullets.markdown:3\ndropped:\n  - line 6: contains NEVER USE item \"Kubernetes\" (bank/bullets.markdown)\nwrote resume.review.patch (1 change); apply with: git -C qux/eng apply resume.review.patch\n"
+            "observations:\n  o\nactions:\n  a\nchanges:\n  1. line 7: source bullets.markdown:3\ndropped:\n  - line 6: contains NEVER USE item \"Kubernetes\" (bank/bullets.markdown)\nwrote resume.review.patch (1 change)\n  view:  copyholder view qux/eng/resume.review.patch\n  apply: copyholder apply -C qux/eng qux/eng/resume.review.patch\n"
         );
         let req = t.body(1);
         assert!(req["messages"][1]["content"].as_str().unwrap().contains("=== qux/eng/resume.markdown (document) ==="));
@@ -431,7 +435,7 @@ mod tests {
         };
         assert_eq!(
             report(&out, Path::new("resume.markdown")),
-            "changes:\n  1. line 1: source bullets.markdown:2  [reworded bank item]\n  2. line 1: source bullets.markdown:2  [reworded bank item]\ndropped:\n  - change 3: unsourced\nwrote resume.review.patch (2 changes); apply with: git apply resume.review.patch\n"
+            "changes:\n  1. line 1: source bullets.markdown:2  [reworded bank item]\n  2. line 1: source bullets.markdown:2  [reworded bank item]\ndropped:\n  - change 3: unsourced\nwrote resume.review.patch (2 changes)\n  view:  copyholder view resume.review.patch\n  apply: copyholder apply resume.review.patch\n"
         );
     }
 }
