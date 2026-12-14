@@ -112,7 +112,71 @@ pub enum Error {
         /// Paths this run created before the failure; they are kept.
         created: Vec<PathBuf>,
     },
+
+    #[error("no review config found (looked for {})", list_paths(searched))]
+    NoConfig { searched: Vec<PathBuf> },
+
+    #[error("{}: invalid review config: {message}", path.display())]
+    Config { path: PathBuf, message: String },
+
+    #[error("{}: an API key is written in the config", path.display())]
+    KeyInConfig { path: PathBuf },
+
+    #[error("the environment variable `{var}` is not set")]
+    KeyMissing { var: String },
+
+    #[error("there is no bank in {}", root.display())]
+    NoBank { root: PathBuf },
+
+    #[error("{} is missing or empty", path.display())]
+    MissingJob { path: PathBuf },
+
+    #[error("{}", if *declined { "consent declined; nothing was sent" } else { "consent is needed and there is no terminal to ask on; nothing was sent" })]
+    NoConsent { declined: bool },
+
+    #[error("the input is about {estimate} tokens, over the {limit}-token limit; nothing was sent")]
+    TooLarge { estimate: usize, limit: usize },
+
+    #[error("`context = {context}` is larger than {model}'s context of {model_max} tokens")]
+    ContextTooBig { model: String, context: usize, model_max: usize },
+
+    #[error("{model} read only {read} of the input tokens before its {context}-token limit; the answer was discarded")]
+    InputCutOff { model: String, read: usize, context: usize },
+
+    #[error("cannot reach {provider}: {message}")]
+    Network { provider: String, message: String },
+
+    #[error("{provider} is rate limiting requests and still was after {attempts} attempts")]
+    RateLimited { provider: String, attempts: usize },
+
+    #[error("{provider} returned an error (HTTP {status}): {message}")]
+    Provider { provider: String, status: u16, message: String },
+
+    #[error("{provider} declined to answer ({category})")]
+    Refused { provider: String, category: String },
+
+    #[error("the model's answer was unusable twice: {message}")]
+    BadAnswer { message: String },
+
+    #[error("`git` was not found")]
+    GitMissing,
+
+    #[error("the patch for {} failed `git apply --check`: {message}", path.display())]
+    PatchCheck { path: PathBuf, message: String },
 }
+
+fn list_paths(paths: &[PathBuf]) -> String {
+    if paths.is_empty() {
+        return "no config folders".into();
+    }
+    paths.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(", ")
+}
+
+/// The example config shown when there is none (contracts/cli.md "Config").
+pub const EXAMPLE_CONFIG: &str = "[review]\n  \
+     provider = \"ollama\"            # or \"anthropic\"\n  \
+     model = \"qwen3.8:27b-mlx\"\n  \
+     # for anthropic: model = \"claude-opus-5-5\" and api_key_env = \"ANTHROPIC_API_KEY\"";
 
 fn line_suffix(line: Option<usize>) -> String {
     line.map(|l| format!(" on line {l}")).unwrap_or_default()
@@ -198,6 +262,61 @@ impl Error {
                  adds what is missing"
                     .into()
             }
+            Self::NoConfig { .. } | Self::Config { .. } | Self::KeyInConfig { .. } | Self::KeyMissing { .. } | Self::NoBank { .. } | Self::MissingJob { .. } | Self::NoConsent { .. } | Self::TooLarge { .. } | Self::ContextTooBig { .. } | Self::InputCutOff { .. } | Self::Network { .. } | Self::RateLimited { .. } | Self::Provider { .. } | Self::Refused { .. } | Self::BadAnswer { .. } | Self::GitMissing | Self::PatchCheck { .. } => self.review_help(),
+        }
+    }
+}
+
+impl Error {
+    /// Help for the review errors (specs/003-review-patch contracts/cli.md "Errors").
+    fn review_help(&self) -> String {
+        match self {
+            Self::NoConfig { .. } => {
+                format!("create .copyholder/config.toml in the workspace with, e.g.:\n  {EXAMPLE_CONFIG}")
+            }
+            Self::Config { .. } => format!("fix the config; an example:\n  {EXAMPLE_CONFIG}"),
+            Self::KeyInConfig { .. } => {
+                "remove the key from the file and name the environment variable that holds it \
+                 instead, e.g. `api_key_env = \"ANTHROPIC_API_KEY\"`"
+                    .into()
+            }
+            Self::KeyMissing { var } => format!("export {var}=<your key> in the shell that runs copyholder"),
+            Self::NoBank { .. } => "run `copyholder init` in the workspace to create the bank".into(),
+            Self::MissingJob { .. } => "paste the job description into that file, then review again".into(),
+            Self::NoConsent { .. } => {
+                "run again in a terminal and answer `y`, or pass `--yes` to agree to sending these \
+                 files to this provider and model"
+                    .into()
+            }
+            Self::TooLarge { .. } => {
+                "shorten the bank or the document, or raise `context` (ollama) or `max_input` \
+                 (anthropic) in the config"
+                    .into()
+            }
+            Self::ContextTooBig { model_max, .. } => {
+                format!("set `context` to {model_max} or less in the config")
+            }
+            Self::InputCutOff { .. } => {
+                "raise `context` in the config, or shorten the bank or the document".into()
+            }
+            Self::Network { .. } => {
+                "check the network connection, and for ollama that the server is running \
+                 (`ollama serve`) at the configured `url`"
+                    .into()
+            }
+            Self::RateLimited { .. } => "wait a minute and review again".into(),
+            Self::Provider { status, .. } => match status {
+                401 | 403 => "check that the API key in the named environment variable is valid".into(),
+                404 => "check the `model` in the config; for ollama, run `ollama pull <model>`".into(),
+                _ => "try again later; if it keeps happening, check the provider's status page".into(),
+            },
+            Self::Refused { .. } => "review again, or try a different model in the config".into(),
+            Self::BadAnswer { .. } => {
+                "review again; if it keeps happening, try a larger model or a lower temperature".into()
+            }
+            Self::GitMissing => "install git; review uses `git apply --check` to test the patch".into(),
+            Self::PatchCheck { .. } => "this is a bug in copyholder; please report it".into(),
+            _ => String::new(),
         }
     }
 }
@@ -333,13 +452,45 @@ mod tests {
             Error::TemplateRead { path: p.clone(), source: io() },
             Error::TemplateInvalid { template: "t".into(), message: "m".into() },
             Error::SlotOverlap { template: "t".into(), place: "row 2".into() },
-            Error::Write { path: p, source: io() },
+            Error::Write { path: p.clone(), source: io() },
             Error::Pdf { message: "m".into() },
+            Error::NoConfig { searched: vec![p.clone()] },
+            Error::NoConfig { searched: vec![] },
+            Error::Config { path: p.clone(), message: "m".into() },
+            Error::KeyInConfig { path: p.clone() },
+            Error::KeyMissing { var: "K".into() },
+            Error::NoBank { root: p.clone() },
+            Error::MissingJob { path: p.clone() },
+            Error::NoConsent { declined: true },
+            Error::NoConsent { declined: false },
+            Error::TooLarge { estimate: 2, limit: 1 },
+            Error::ContextTooBig { model: "m".into(), context: 2, model_max: 1 },
+            Error::InputCutOff { model: "m".into(), read: 1, context: 2 },
+            Error::Network { provider: "ollama".into(), message: "m".into() },
+            Error::RateLimited { provider: "anthropic".into(), attempts: 4 },
+            Error::Provider { provider: "a".into(), status: 401, message: "m".into() },
+            Error::Provider { provider: "a".into(), status: 404, message: "m".into() },
+            Error::Provider { provider: "a".into(), status: 500, message: "m".into() },
+            Error::Refused { provider: "a".into(), category: "cyber".into() },
+            Error::BadAnswer { message: "m".into() },
+            Error::GitMissing,
+            Error::PatchCheck { path: p, message: "m".into() },
         ];
         for e in all {
             assert!(!e.to_string().is_empty());
             assert!(!e.help().is_empty(), "{e}");
         }
+    }
+
+    #[test]
+    fn review_errors_say_what_and_how() {
+        let e = Error::NoConfig { searched: vec!["a/.copyholder/config.toml".into()] };
+        assert!(e.to_string().contains("a/.copyholder/config.toml"));
+        assert!(e.help().contains("[review]"), "the help shows an example config");
+        assert!(Error::NoConsent { declined: false }.help().contains("--yes"));
+        assert!(Error::NoConsent { declined: true }.to_string().contains("declined"));
+        assert!(Error::KeyMissing { var: "ANTHROPIC_API_KEY".into() }.help().contains("export ANTHROPIC_API_KEY="));
+        assert!(Error::TooLarge { estimate: 20, limit: 10 }.to_string().contains("20 tokens"));
     }
 
     #[test]

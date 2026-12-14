@@ -6,6 +6,7 @@ pub mod error;
 pub mod layout;
 pub mod pdf;
 pub mod render;
+pub mod review;
 pub mod spell;
 pub mod template;
 pub mod workspace;

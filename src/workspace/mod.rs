@@ -3,6 +3,7 @@
 
 pub mod create;
 pub mod init;
+pub mod sample;
 pub mod slug;
 pub mod start;
 
@@ -10,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 pub use create::Report;
 pub use init::init;
+pub use sample::sample;
 pub use start::start;
 
 /// The bank folder's name, at the workspace root.

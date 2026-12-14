@@ -7,6 +7,7 @@ use clap::{Parser, Subcommand};
 
 use copyholder::error::{Error, Warning};
 use copyholder::render;
+use copyholder::review::{self, Env, consent::Terminal, provider::Ureq};
 use copyholder::workspace::{self, Report, Workspace};
 
 #[derive(Parser)]
@@ -32,6 +33,53 @@ enum Command {
         /// The position, e.g. "Staff Engineer" (becomes staff-engineer/).
         position: String,
     },
+    /// Ask the configured model for changes to a document, written as a patch beside it.
+    Review {
+        /// The markdown document to review, inside an application folder.
+        document: PathBuf,
+        /// Agree to send the files to the configured provider and model without asking.
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Create a fake sample workspace to compare reviews against.
+    Sample {
+        /// The folder to create it in (created if missing).
+        dir: PathBuf,
+    },
+}
+
+fn project_dirs() -> Option<directories::ProjectDirs> {
+    directories::ProjectDirs::from("", "", "copyholder")
+}
+
+fn review_command(document: &Path, yes: bool) -> ExitCode {
+    let data = std::env::var_os("COPYHOLDER_DATA_DIR")
+        .map(PathBuf::from)
+        .or_else(|| project_dirs().map(|d| d.data_dir().to_path_buf()));
+    let Some(data) = data else {
+        let source = std::io::Error::other("there is no user data folder for consent records");
+        return print_error(&Error::Write { path: "consent.toml".into(), source });
+    };
+    let mut ask = Terminal;
+    let mut env = Env {
+        transport: &Ureq,
+        sleep: &std::thread::sleep,
+        var: &|name| std::env::var(name).ok(),
+        ask: &mut ask,
+        consent_store: data.join("consent.toml"),
+        yes,
+        user_dir: project_dirs().map(|d| d.config_dir().to_path_buf()),
+    };
+    match review::review(document, &mut env) {
+        Ok(outcome) => {
+            for w in &outcome.warnings {
+                eprintln!("warning: {w}\n  help: add a `## NEVER USE` heading, even an empty one");
+            }
+            print!("{}", review::report(&outcome, document));
+            ExitCode::SUCCESS
+        }
+        Err(e) => print_error(&e),
+    }
 }
 
 fn file_name(path: &Path) -> String {
@@ -75,6 +123,8 @@ fn main() -> ExitCode {
     match cli.command {
         Command::Init => workspace_command(workspace::init),
         Command::Start { company, position } => workspace_command(|ws| workspace::start(ws, &company, &position)),
+        Command::Review { document, yes } => review_command(&document, yes),
+        Command::Sample { dir } => workspace_command(|_| workspace::sample(&dir)),
         Command::Render { document } => match render::render(&document) {
             Ok(outcome) => {
                 for w in &outcome.warnings {

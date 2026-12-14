@@ -20,6 +20,44 @@ and joining words with `-`, so `"Acme, Inc."` and `acme inc` are the same applic
 run from any folder inside the workspace (the nearest folder holding `bank/`). Details:
 [specs/002-workspace-start/spec.md](specs/002-workspace-start/spec.md).
 
+## Review
+
+```sh
+copyholder review acme-inc/staff-engineer/resume.markdown   # writes resume.review.patch beside it
+git -C acme-inc/staff-engineer apply resume.review.patch    # if you like the changes
+```
+
+`review` sends the document, the bank, `jd.markdown` and (if not empty) `about.markdown` to a
+language model and writes its suggestions as a patch. The document itself is never changed.
+Every change must cite its source, and code checks each one before it reaches the patch. A
+change is dropped, and the drop reported, if it adds a NEVER USE item, if it has no source, or if
+it adds a number or name that appears in neither the bank nor the document. The job description
+isn't enough on its own.
+
+Configure the model in `.copyholder/config.toml` (or the user config folder):
+
+```toml
+[review]
+provider = "ollama"                # a local Ollama server; no key
+model = "qwen3.8:27b-mlx"
+# context = 16384                  # the context window to request
+
+# or:
+# provider = "anthropic"
+# model = "claude-opus-5-5"
+# api_key_env = "ANTHROPIC_API_KEY" # the variable's name; never put the key in the file
+# effort = "high"
+```
+
+The first review in a workspace shows what will be sent and to whom, and asks first.
+`--yes` agrees without asking. The answer is remembered per workspace, provider and model in the
+user data folder (`$COPYHOLDER_DATA_DIR` overrides it).
+
+`copyholder sample <dir>` creates a fake workspace with known traps and an `EXPECTED.markdown`
+describing what a good review does. Use it to compare models and prompts. To change the
+instructions, put your own `prompts/review.md` in `.copyholder/`. Details:
+[specs/003-review-patch/spec.md](specs/003-review-patch/spec.md).
+
 ## Render a document to PDF
 
 ```sh

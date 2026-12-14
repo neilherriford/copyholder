@@ -112,3 +112,109 @@ fn bad_names_and_usage() {
     let (code, _, _) = run(dir.path(), &["start", "Acme"]);
     assert_eq!(code, 2, "missing position is a usage error");
 }
+
+/// A fake Ollama on localhost: answers `/api/show` and `/api/chat` like the real one.
+/// This is an integration test because the `main.rs` wiring and real HTTP can't be covered by
+/// unit tests; nothing leaves the machine.
+fn fake_ollama(answer: String) -> (u16, std::thread::JoinHandle<usize>) {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let handle = std::thread::spawn(move || {
+        let mut served = 0;
+        for stream in listener.incoming().take(2) {
+            let mut stream = stream.unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut request_line = String::new();
+            reader.read_line(&mut request_line).unwrap();
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if line.trim().is_empty() {
+                    break;
+                }
+                if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = v.trim().parse().unwrap();
+                }
+            }
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).unwrap();
+            let reply = if request_line.contains("/api/show") {
+                r#"{"model_info":{"qwen3.context_length":262144}}"#.to_string()
+            } else {
+                let msg = serde_json::json!({ "content": answer });
+                format!(r#"{{"message":{msg},"done_reason":"stop","prompt_eval_count":3000}}"#)
+            };
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{reply}",
+                reply.len()
+            )
+            .unwrap();
+            served += 1;
+        }
+        served
+    });
+    (port, handle)
+}
+
+#[test]
+fn sample_then_review_writes_a_patch_that_applies() {
+    let dir = tempfile::tempdir().unwrap();
+    let ws = dir.path().join("ws");
+    let (code, out, err) = run(dir.path(), &["sample", "ws"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains("EXPECTED.markdown"), "{out}");
+
+    let bullet = "Designed an idempotent payments API that handled 2,000 requests per second without double charges.";
+    let answer = serde_json::json!({
+        "observations": ["The job stresses idempotent APIs."],
+        "actions": [],
+        "changes": [{
+            "find": "- Worked on payments.\n",
+            "replace": format!("- {bullet}\n"),
+            "reason": "matches the job",
+            "source": { "kind": "bank", "file": "bullets.markdown", "quote": bullet }
+        }]
+    })
+    .to_string();
+    let (port, server) = fake_ollama(answer);
+    std::fs::create_dir(ws.join(".copyholder")).unwrap();
+    std::fs::write(
+        ws.join(".copyholder/config.toml"),
+        format!("[review]\nprovider = \"ollama\"\nmodel = \"qwen\"\nurl = \"http://127.0.0.1:{port}\"\n"),
+    )
+    .unwrap();
+    let app = ws.join("corge-systems/senior-backend-engineer");
+    let before = std::fs::read(app.join("resume.markdown")).unwrap();
+    let review = |data: &str, yes: bool| {
+        let mut c = Command::cargo_bin("copyholder").unwrap();
+        c.current_dir(&ws).env("COPYHOLDER_DATA_DIR", dir.path().join(data));
+        c.args(["review", "corge-systems/senior-backend-engineer/resume.markdown"]);
+        if yes {
+            c.arg("--yes");
+        }
+        c.output().unwrap()
+    };
+
+    let out = review("data-a", false);
+    assert_eq!(out.status.code(), Some(1), "no terminal and no --yes");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--yes"));
+
+    let out = review("data-b", true);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(stdout.ends_with(
+        "wrote resume.review.patch (1 change); apply with: git -C corge-systems/senior-backend-engineer apply resume.review.patch\n"
+    ), "{stdout}");
+    assert_eq!(server.join().unwrap(), 2, "one /api/show and one /api/chat");
+    assert_eq!(std::fs::read(app.join("resume.markdown")).unwrap(), before, "the document is unchanged");
+    let check = std::process::Command::new("git")
+        .args(["apply", "--check", "resume.review.patch"])
+        .current_dir(&app)
+        .env("GIT_CEILING_DIRECTORIES", dir.path())
+        .output()
+        .unwrap();
+    assert!(check.status.success(), "{}", String::from_utf8_lossy(&check.stderr));
+}

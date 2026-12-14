@@ -1,0 +1,36 @@
+# Data Model: Review a Document and Suggest Changes as a Patch
+
+- **ReviewConfig**
+  - Fields:
+    - `provider: Provider` (`Anthropic` or `Ollama`);
+    - `model: String` (non-empty);
+    - `api_key_env: Option<String>` (required for Anthropic);
+    - `effort: Effort` (`low`, `medium`, `high`, `xhigh`, `max`; default `high`);
+    - `url: String` (default `http://localhost:11434`);
+    - `context: usize` (default 16384);
+    - `max_input: usize` (default 900000);
+    - `timeout_secs: u64` (default 600).
+  - Rules: unknown keys are rejected. `api_key` is rejected with its own error (FR-004).
+- **Source**
+  - Fields:
+    - `kind: SourceKind` (`Bank`, `WorkHistory`, `Job`, `Notes`, `Document`);
+    - `path: PathBuf` (relative to the workspace);
+    - `text: String`.
+  - `bank/work-history.markdown` is `WorkHistory`; every other bank file is `Bank`;
+    `about.markdown` is `Notes`.
+- **NeverUse**
+  - Fields: `item: String`, `file: PathBuf`.
+  - Taken from the list items under any `NEVER USE` heading in a bank file.
+- **Change**
+  - Fields:
+    - `find`, `replace`, `reason: String`;
+    - `source_kind: SourceKind | None`;
+    - `source_file`, `quote: String`.
+  - Rules: [contracts/model-answer.md](./contracts/model-answer.md).
+- **Verdict**
+  - `Kept { reworded_bank_item: bool, cited: (PathBuf, usize) }` or `Dropped { reason: String }`.
+  - `Kept.cited` is the source file and the 1-based line where the quote starts.
+- **Answer**
+  - Fields: `observations: Vec<String>`, `actions: Vec<String>`, `changes: Vec<Change>`.
+- **ConsentRecord**
+  - Fields: `workspace: PathBuf`, `provider: Provider`, `model: String`.
