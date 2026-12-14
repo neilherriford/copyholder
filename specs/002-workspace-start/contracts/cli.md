@@ -30,6 +30,7 @@ Next steps:
 | `init` | Write your resume in `bank/resume.markdown`. Run `copyholder start <company> <position>`. |
 | `start` | Paste the job description into `<app>/jd.markdown`. Note what you know about the company in `<app>/about.markdown`. Run `copyholder render <app>/resume.markdown`, or, while the bank resume is empty, write your resume in `<app>/resume.markdown`. |
 | `init`, outside git | `git init` (FR-010) |
+| `init`, config written | Whatever setup left to do: `ollama pull <model>` for a model that isn't installed, `export <VAR>=<your key>` when the key's variable is unset, or "choose a model" for the template (FR-011) |
 
 ## Bank file content
 

@@ -6,8 +6,10 @@ pub mod checks;
 pub mod config;
 pub mod consent;
 pub mod patch;
+pub mod progress;
 pub mod prompt;
 pub mod provider;
+pub mod setup;
 pub mod sources;
 
 use std::fmt::Write as _;
@@ -17,6 +19,7 @@ use std::time::Duration;
 use checks::{Checked, Verdict};
 use config::{Provider as Kind, ReviewConfig};
 use consent::{Ask, ConsentRecord};
+use progress::Progress;
 use provider::anthropic::Anthropic;
 use provider::ollama::Ollama;
 use provider::{Http, Provider, Reply, Transport};
@@ -39,6 +42,8 @@ pub struct Env<'a> {
     pub yes: bool,
     /// The user config folder (the second step of the lookup chain).
     pub user_dir: Option<PathBuf>,
+    /// Where progress notes go (stderr in the binary).
+    pub progress: &'a mut dyn Progress,
 }
 
 /// The result of a review.
@@ -83,11 +88,17 @@ fn provider<'a>(config: &ReviewConfig, env: &Env<'a>) -> Result<Box<dyn Provider
 }
 
 /// Sends the prompt, asking once more if the answer is truncated or malformed.
-fn ask_model(p: &dyn Provider, prompt: &prompt::Prompt) -> Result<answer::Answer, Error> {
+fn ask_model(p: &dyn Provider, prompt: &prompt::Prompt, progress: &mut dyn Progress, waiting: &str) -> Result<answer::Answer, Error> {
     let schema = answer::schema();
     let mut problem = String::new();
-    for _ in 0..2 {
-        problem = match p.send(prompt, &schema)? {
+    for attempt in 0..2 {
+        if attempt > 0 {
+            progress.step(&format!("the answer was unusable ({problem}); asking once more"));
+        }
+        progress.start(waiting);
+        let reply = p.send(prompt, &schema);
+        progress.finish();
+        problem = match reply? {
             Reply::Text(text) => match answer::parse(&text) {
                 Ok(a) => return Ok(a),
                 Err(e) => e,
@@ -126,7 +137,12 @@ pub fn review(document: &Path, env: &mut Env<'_>) -> Result<Outcome, Error> {
     consent::ensure(&env.consent_store, &record, &preview, env.yes, env.ask)?;
     // 5. Send and parse.
     model.prepare()?;
-    let answer = ask_model(model.as_ref(), &prompt::render(&instructions, &sources))?;
+    #[allow(clippy::cast_precision_loss)] // sizes far below 2^52 bytes
+    let kb = sources.size() as f64 / 1024.0;
+    let waiting = format!("sent {} files ({kb:.1} KB) to {}; waiting for the answer", sources.all.len(), model.label());
+    let answer = ask_model(model.as_ref(), &prompt::render(&instructions, &sources), env.progress, &waiting)?;
+    let n = answer.changes.len();
+    env.progress.step(&format!("the model suggested {n} change{}; checking {}", if n == 1 { "" } else { "s" }, if n == 1 { "it" } else { "them" }));
     // 6. Check each change.
     let checked = checks::check(&answer.changes, &sources);
     // 7. The patch.
@@ -240,7 +256,8 @@ mod tests {
     }
 
     fn run(doc: &Path, t: &Fake, ask: &mut Scripted, store: &Path, var: &dyn Fn(&str) -> Option<String>) -> Result<Outcome, Error> {
-        let mut env = Env { transport: t, sleep: &no_sleep, var, ask, consent_store: store.into(), yes: false, user_dir: None };
+        let mut progress = progress::tests::Recorded::default();
+        let mut env = Env { transport: t, sleep: &no_sleep, var, ask, consent_store: store.into(), yes: false, user_dir: None, progress: &mut progress };
         review(doc, &mut env)
     }
 
@@ -278,6 +295,31 @@ mod tests {
         );
         let req = t.body(1);
         assert!(req["messages"][1]["content"].as_str().unwrap().contains("=== qux/eng/resume.markdown (document) ==="));
+    }
+
+    #[test]
+    fn progress_shows_the_wait_and_the_count() {
+        let (root, doc) = setup(OLLAMA);
+        let t = Fake::new(vec![show(), chat("nope"), chat(&good_answer())]);
+        let mut ask = yes();
+        let mut progress = progress::tests::Recorded::default();
+        let mut env = Env {
+            transport: &t,
+            sleep: &no_sleep,
+            var: &|_| None,
+            ask: &mut ask,
+            consent_store: root.path().join("consent.toml"),
+            yes: false,
+            user_dir: None,
+            progress: &mut progress,
+        };
+        review(&doc, &mut env).unwrap();
+        let wait = "start: sent 4 files (0.2 KB) to ollama qwen; waiting for the answer";
+        assert_eq!(progress.0.len(), 6, "{:?}", progress.0);
+        assert_eq!(progress.0[0], wait);
+        assert_eq!(progress.0[1], "finish");
+        assert!(progress.0[2].starts_with("step: the answer was unusable (not the expected JSON"), "{}", progress.0[2]);
+        assert_eq!(progress.0[3..], [wait.to_string(), "finish".into(), "step: the model suggested 2 changes; checking them".into()]);
     }
 
     #[test]

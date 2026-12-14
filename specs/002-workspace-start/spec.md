@@ -150,6 +150,10 @@ bank resume and suggesting `copyholder init`, and the directory is still empty.
   exit with status 1; usage errors exit with status 2.
 - **FR-010**: When the workspace is not inside a git repository, `init`'s next steps MUST include
   `git init`; `start`'s MUST NOT. Neither command runs git.
+- **FR-011** (added with Feature 3): `init` MUST also create `.copyholder/config.toml`, the review
+  config, if it doesn't exist. On a terminal it walks the developer through the provider and model
+  (see the [Feature 3 contract](../003-review-patch/contracts/cli.md#setup-at-init)); without a
+  terminal it writes a commented template. An existing config is skipped without asking.
 
 ### Key Entities
 

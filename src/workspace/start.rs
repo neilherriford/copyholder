@@ -58,7 +58,7 @@ mod tests {
     fn workspace(resume: &str) -> (tempfile::TempDir, Workspace) {
         let root = tempfile::tempdir().unwrap();
         let ws = Workspace { root: root.path().to_path_buf(), in_git: false };
-        init(&ws).unwrap();
+        init(&ws, &mut crate::review::setup::template).unwrap();
         std::fs::write(root.path().join("bank/resume.markdown"), resume).unwrap();
         (root, ws)
     }

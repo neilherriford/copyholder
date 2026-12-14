@@ -78,6 +78,10 @@ fn init_then_start_then_start_again() {
     assert!(out.starts_with("created:\n  bank/\n  bank/resume.markdown\n"), "{out}");
     let in_git = dir.path().ancestors().any(|d| d.join(".git").exists());
     assert_eq!(out.contains("\n  git init\n"), !in_git, "{out}");
+    assert!(out.contains("  .copyholder/config.toml\n"), "{out}");
+    let config = std::fs::read_to_string(dir.path().join(".copyholder/config.toml")).unwrap();
+    assert!(config.lines().all(|l| l.starts_with('#')), "no terminal: a commented template\n{config}");
+    assert!(out.contains("choose a model in .copyholder/config.toml"), "{out}");
 
     let (code, out, _) = run(dir.path(), &["start", "Acme, Inc.", "Staff Engineer"]);
     assert_eq!(code, 0);

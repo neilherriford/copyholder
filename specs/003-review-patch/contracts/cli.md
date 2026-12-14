@@ -39,6 +39,22 @@ effort = "high"                    # anthropic only: low | medium | high | xhigh
 # timeout_secs = 600
 ```
 
+## Setup at `init`
+
+`init` writes this file to `.copyholder/config.toml` when there isn't one already.
+
+- **On a terminal**, it asks the questions below on stderr. Pressing Enter accepts the default,
+  and each question is asked at most three times. If none of the answers is usable, it writes the
+  template instead.
+  1. The provider (`ollama` by default).
+  2. For Ollama: the server URL, then a model chosen from the server's `/api/tags` list (by
+     number or name), then the context window.
+  3. For Anthropic: the model, the *name* of the environment variable holding the key (an answer
+     starting with `sk-` is refused as a key), and the effort.
+- **Without a terminal**, it writes the example above with every line commented out.
+
+Only keys that differ from their defaults are written. Setup never sends anything to Anthropic.
+
 ## Consent preview (stderr)
 
 ```text

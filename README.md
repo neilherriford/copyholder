@@ -10,7 +10,8 @@ copyholder start "Acme, Inc." "Staff Engineer"   # creates acme-inc/staff-engine
 
 `init` creates `bank/`: an empty `resume.markdown`, plus bullets, letter paragraphs, profiles,
 email templates, work history, questions to ask and questions asked, each with an empty
-`NEVER USE` section. `start` creates `<company>/<position>/` with a copy of the bank resume and
+`NEVER USE` section. It also sets up `.copyholder/config.toml` (see [Review](#review)).
+`start` creates `<company>/<position>/` with a copy of the bank resume and
 empty `jd.markdown`, `about.markdown` and `coverletter.markdown`.
 
 Both commands only create files: anything that already exists is skipped and left untouched, so
@@ -34,7 +35,10 @@ change is dropped, and the drop reported, if it adds a NEVER USE item, if it has
 it adds a number or name that appears in neither the bank nor the document. The job description
 isn't enough on its own.
 
-Configure the model in `.copyholder/config.toml` (or the user config folder):
+`init` sets up the model in `.copyholder/config.toml`. On a terminal it asks for the provider and
+model, and lists the models your Ollama server has. Otherwise it writes a commented template.
+To redo the setup, delete the file and run `init` again. The file can also live in the user
+config folder. It looks like this:
 
 ```toml
 [review]

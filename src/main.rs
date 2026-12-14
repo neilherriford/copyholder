@@ -24,7 +24,8 @@ enum Command {
         /// The markdown document to render.
         document: PathBuf,
     },
-    /// Create the bank in this folder, adding only the files that are missing.
+    /// Create the bank and the review config in this folder, adding only what is missing.
+    /// On a terminal, it walks you through choosing the model.
     Init,
     /// Create a folder for an application, with a copy of the bank resume.
     Start {
@@ -61,14 +62,20 @@ fn review_command(document: &Path, yes: bool) -> ExitCode {
         return print_error(&Error::Write { path: "consent.toml".into(), source });
     };
     let mut ask = Terminal;
+    let mut progress = review::progress::Stderr::new();
+    let sleep = |d: std::time::Duration| {
+        eprintln!("the provider is busy; retrying in {}s", d.as_secs());
+        std::thread::sleep(d);
+    };
     let mut env = Env {
         transport: &Ureq,
-        sleep: &std::thread::sleep,
+        sleep: &sleep,
         var: &|name| std::env::var(name).ok(),
         ask: &mut ask,
         consent_store: data.join("consent.toml"),
         yes,
         user_dir: project_dirs().map(|d| d.config_dir().to_path_buf()),
+        progress: &mut progress,
     };
     match review::review(document, &mut env) {
         Ok(outcome) => {
@@ -121,7 +128,10 @@ fn workspace_command(run: impl FnOnce(&Workspace) -> Result<Report, Error>) -> E
 fn main() -> ExitCode {
     let cli = Cli::parse();
     match cli.command {
-        Command::Init => workspace_command(workspace::init),
+        Command::Init => workspace_command(|ws| {
+            let mut prompter = review::setup::Terminal;
+            workspace::init(ws, &mut || review::setup::interview(&mut prompter, &Ureq, &|name| std::env::var(name).ok()))
+        }),
         Command::Start { company, position } => workspace_command(|ws| workspace::start(ws, &company, &position)),
         Command::Review { document, yes } => review_command(&document, yes),
         Command::Sample { dir } => workspace_command(|_| workspace::sample(&dir)),

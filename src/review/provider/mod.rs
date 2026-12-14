@@ -30,6 +30,24 @@ pub trait Transport {
     /// # Errors
     /// A description of a network failure (no response at all).
     fn post(&self, url: &str, headers: &[(&str, &str)], body: &str, timeout: Duration) -> Result<HttpResponse, String>;
+    /// # Errors
+    /// A description of a network failure (no response at all).
+    fn get(&self, url: &str, timeout: Duration) -> Result<HttpResponse, String>;
+}
+
+fn read(mut resp: ureq::http::Response<ureq::Body>) -> Result<HttpResponse, String> {
+    let headers = resp
+        .headers()
+        .iter()
+        .map(|(k, v)| (k.as_str().to_string(), v.to_str().unwrap_or_default().to_string()))
+        .collect();
+    let status = resp.status().as_u16();
+    let body = resp.body_mut().read_to_string().map_err(|e| e.to_string())?;
+    Ok(HttpResponse { status, headers, body })
+}
+
+fn agent(timeout: Duration) -> ureq::Agent {
+    ureq::Agent::config_builder().timeout_global(Some(timeout)).http_status_as_error(false).build().into()
 }
 
 /// The real transport.
@@ -37,21 +55,15 @@ pub struct Ureq;
 
 impl Transport for Ureq {
     fn post(&self, url: &str, headers: &[(&str, &str)], body: &str, timeout: Duration) -> Result<HttpResponse, String> {
-        let agent: ureq::Agent =
-            ureq::Agent::config_builder().timeout_global(Some(timeout)).http_status_as_error(false).build().into();
-        let mut req = agent.post(url).header("content-type", "application/json");
+        let mut req = agent(timeout).post(url).header("content-type", "application/json");
         for (k, v) in headers {
             req = req.header(*k, *v);
         }
-        let mut resp = req.send(body).map_err(|e| e.to_string())?;
-        let headers = resp
-            .headers()
-            .iter()
-            .map(|(k, v)| (k.as_str().to_string(), v.to_str().unwrap_or_default().to_string()))
-            .collect();
-        let status = resp.status().as_u16();
-        let body = resp.body_mut().read_to_string().map_err(|e| e.to_string())?;
-        Ok(HttpResponse { status, headers, body })
+        read(req.send(body).map_err(|e| e.to_string())?)
+    }
+
+    fn get(&self, url: &str, timeout: Duration) -> Result<HttpResponse, String> {
+        read(agent(timeout).get(url).call().map_err(|e| e.to_string())?)
     }
 }
 
@@ -185,6 +197,10 @@ pub(crate) mod tests {
             assert!(!replies.is_empty(), "unexpected request to {url}");
             replies.remove(0)
         }
+
+        fn get(&self, url: &str, timeout: Duration) -> Result<HttpResponse, String> {
+            self.post(url, &[], "", timeout)
+        }
     }
 
     pub(crate) fn no_sleep(_: Duration) {}
@@ -235,5 +251,6 @@ pub(crate) mod tests {
         // Port 9 on localhost is closed on any normal machine; nothing leaves the machine.
         let e = Ureq.post("http://127.0.0.1:9/x", &[("a", "b")], "{}", Duration::from_secs(2)).unwrap_err();
         assert!(!e.is_empty());
+        assert!(Ureq.get("http://127.0.0.1:9/x", Duration::from_secs(2)).is_err());
     }
 }
