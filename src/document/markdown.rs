@@ -57,6 +57,7 @@ fn promote_headings(mut blocks: Vec<Block>) -> Vec<Block> {
 struct ListBuild {
     line: usize,
     items: Vec<Inline>,
+    lines: Vec<usize>,
 }
 
 struct TableBuild {
@@ -151,9 +152,16 @@ impl Builder<'_> {
                 if self.list.is_some() {
                     return Err(self.unsupported(offset, "nested list"));
                 }
-                self.list = Some(ListBuild { line: self.line(offset), items: Vec::new() });
+                self.list = Some(ListBuild { line: self.line(offset), items: Vec::new(), lines: Vec::new() });
             }
-            Tag::Item | Tag::TableCell => self.inline = Some(Vec::new()),
+            Tag::Item => {
+                let line = self.line(offset);
+                if let Some(list) = &mut self.list {
+                    list.lines.push(line);
+                }
+                self.inline = Some(Vec::new());
+            }
+            Tag::TableCell => self.inline = Some(Vec::new()),
             Tag::Table(alignments) => {
                 if alignments.len() != 2 {
                     return Err(Error::TableColumns {
@@ -197,13 +205,13 @@ impl Builder<'_> {
             TagEnd::Paragraph => {
                 if self.list.is_none() {
                     let text = self.take_inline();
-                    self.blocks.push(Block { line: self.block_line, kind: BlockKind::Paragraph(text) });
+                    self.blocks.push(Block { line: self.block_line, kind: BlockKind::Paragraph(text), item_lines: Vec::new() });
                 }
             }
             TagEnd::Heading(_) => {
                 let text = self.take_inline();
                 let level = self.heading;
-                self.blocks.push(Block { line: self.block_line, kind: BlockKind::Heading { level, text } });
+                self.blocks.push(Block { line: self.block_line, kind: BlockKind::Heading { level, text }, item_lines: Vec::new() });
             }
             TagEnd::Item => {
                 let text = self.take_inline();
@@ -213,7 +221,7 @@ impl Builder<'_> {
             }
             TagEnd::List(_) => {
                 if let Some(list) = self.list.take() {
-                    self.blocks.push(Block { line: list.line, kind: BlockKind::Bullets(list.items) });
+                    self.blocks.push(Block { line: list.line, kind: BlockKind::Bullets(list.items), item_lines: list.lines });
                 }
             }
             TagEnd::TableCell => {
@@ -270,7 +278,7 @@ fn finish_table(table: TableBuild) -> Block {
     let header_empty = table.header.iter().all(|c| super::plain(c).trim().is_empty());
     let header = if header_empty { None } else { Some(pair(table.header)) };
     let rows = table.rows.into_iter().map(pair).collect();
-    Block { line: table.line, kind: BlockKind::Table { header, rows } }
+    Block { line: table.line, kind: BlockKind::Table { header, rows }, item_lines: Vec::new() }
 }
 
 fn trim(inline: &mut Inline) {
@@ -350,6 +358,15 @@ mod tests {
         let b = blocks("- one\n- two\n\n- three\n");
         let BlockKind::Bullets(items) = &b[0].kind else { panic!() };
         assert_eq!(items.iter().map(|i| plain(i)).collect::<Vec<_>>(), ["one", "two", "three"]);
+    }
+
+    #[test]
+    fn bullet_items_keep_their_source_lines() {
+        let b = parse(Path::new("d.md"), "intro\n\n- one\n- two **bold** and\n  wrapped\n- three\n", 5).unwrap();
+        assert_eq!(b[1].item_lines, [7, 8, 10]);
+        let BlockKind::Bullets(items) = &b[1].kind else { panic!() };
+        assert_eq!(plain(&items[1]), "two bold and wrapped");
+        assert!(b[0].item_lines.is_empty());
     }
 
     #[test]

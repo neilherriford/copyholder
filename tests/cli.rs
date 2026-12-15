@@ -121,12 +121,18 @@ fn bad_names_and_usage() {
 /// This is an integration test because the `main.rs` wiring and real HTTP can't be covered by
 /// unit tests; nothing leaves the machine.
 fn fake_ollama(answer: String) -> (u16, std::thread::JoinHandle<usize>) {
+    fake_ollama_answers(vec![answer])
+}
+
+/// A fake Ollama server: one `/api/show`, then one `/api/chat` per answer, in order.
+fn fake_ollama_answers(answers: Vec<String>) -> (u16, std::thread::JoinHandle<usize>) {
     use std::io::{BufRead, BufReader, Read, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let handle = std::thread::spawn(move || {
         let mut served = 0;
-        for stream in listener.incoming().take(2) {
+        let mut answers = answers.into_iter();
+        for stream in listener.incoming().take(1 + answers.len()) {
             let mut stream = stream.unwrap();
             let mut reader = BufReader::new(stream.try_clone().unwrap());
             let mut request_line = String::new();
@@ -147,7 +153,7 @@ fn fake_ollama(answer: String) -> (u16, std::thread::JoinHandle<usize>) {
             let reply = if request_line.contains("/api/show") {
                 r#"{"model_info":{"qwen3.context_length":262144}}"#.to_string()
             } else {
-                let msg = serde_json::json!({ "content": answer });
+                let msg = serde_json::json!({ "content": answers.next().unwrap_or_default() });
                 format!(r#"{{"message":{msg},"done_reason":"stop","prompt_eval_count":3000}}"#)
             };
             write!(
@@ -376,4 +382,83 @@ fn sample_then_bank_writes_a_patch_that_applies() {
     let applied = Command::cargo_bin("copyholder").unwrap().current_dir(&ws).args(apply.split_whitespace().skip(1)).output().unwrap();
     assert_eq!(String::from_utf8_lossy(&applied.stdout), "patched bank/bullets.markdown\n", "{}", String::from_utf8_lossy(&applied.stderr));
     assert!(std::fs::read_to_string(ws.join("bank/bullets.markdown")).unwrap().contains(new_line));
+}
+
+/// A resume of jobs whose paragraphs end in a short last line, just over its 2-page limit.
+fn over_limit_resume() -> String {
+    use copyholder::fit::measure;
+    let front = "+++\ntype = \"resume\"\nname = \"Foo Bar\"\ntitle = \"Baz Engineer\"\ncity = \"CITY\"\nstate = \"ST\"\n\
+        email = \"first.last@example.com\"\nphone = \"212-555-1212\"\nlinkedin = \"linkedin.com/in/foo-bar\"\ngithub = \"github.com/foobar\"\n+++\n";
+    let fonts = copyholder::layout::faces::Fonts::load();
+    let locations = copyholder::template::lookup::Locations::default();
+    (30..80)
+        .map(|n| {
+            let body: String = (0..n).map(|i| if i % 4 == 0 { format!("## Qux{i} Corp\n\n") } else { String::new() } + &fit_para(i) + "\n\n").collect();
+            format!("{front}# Experience\n\n{body}")
+        })
+        .find(|text| {
+            let (doc, t, l) = measure::layout(std::path::Path::new("resume.markdown"), text, &locations, &fonts).unwrap();
+            measure::measure(&l, &doc, t.settings.page_limit, &[]).over().is_some()
+        })
+        .unwrap()
+}
+
+fn fit_para(i: usize) -> String {
+    format!("Qux{i} Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.")
+}
+
+#[test]
+fn fit_writes_a_patch_that_renders_within_the_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let ws = dir.path().join("ws");
+    assert_eq!(run(dir.path(), &["sample", "ws"]).0, 0);
+    let rel = "corge-systems/senior-backend-engineer/resume.markdown";
+    let text = over_limit_resume();
+    std::fs::write(ws.join(rel), &text).unwrap();
+    let (code, _, err) = run(&ws, &["render", rel]);
+    assert_ne!(code, 0);
+    assert!(err.contains("over the page limit"), "{err}");
+
+    let cuts: Vec<serde_json::Value> = (0..12)
+        .map(|i| serde_json::json!({ "find": fit_para(i), "replace": fit_para(i).replacen("Lorem ipsum dolor sit amet, ", "", 1), "reason": "filler" }))
+        .collect();
+    let first = serde_json::json!({ "observations": ["Long openings."], "changes": cuts }).to_string();
+    let empty = serde_json::json!({ "observations": [], "changes": [] }).to_string();
+    let (port, _server) = fake_ollama_answers(vec![first, empty.clone(), empty]);
+    std::fs::create_dir_all(ws.join(".copyholder")).unwrap();
+    std::fs::write(ws.join(".copyholder/config.toml"), format!("[review]\nprovider = \"ollama\"\nmodel = \"qwen\"\nurl = \"http://127.0.0.1:{port}\"\n")).unwrap();
+
+    let out = Command::cargo_bin("copyholder").unwrap().current_dir(&ws).env("COPYHOLDER_DATA_DIR", dir.path().join("data")).args(["fit", rel, "--yes"]).output().unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+    assert_eq!(out.status.code(), Some(0), "{stdout}{}", String::from_utf8_lossy(&out.stderr));
+    assert!(stdout.starts_with("before: ") && stdout.contains("\nafter: fits in 2 pages"), "{stdout}");
+    assert_eq!(std::fs::read_to_string(ws.join(rel)).unwrap(), text, "SC-001");
+    let p = "corge-systems/senior-backend-engineer/resume.fit.patch";
+    if let Ok(check) = std::process::Command::new("git").args(["apply", "--check", "-p1", "--directory=corge-systems/senior-backend-engineer", p]).current_dir(&ws).env("GIT_CEILING_DIRECTORIES", dir.path()).output() {
+        assert!(check.status.success(), "SC-002: {}", String::from_utf8_lossy(&check.stderr));
+    }
+    let apply = stdout.lines().find_map(|l| l.trim().strip_prefix("apply:")).unwrap();
+    let applied = Command::cargo_bin("copyholder").unwrap().current_dir(&ws).args(apply.split_whitespace().skip(1)).output().unwrap();
+    assert!(applied.status.success(), "{}", String::from_utf8_lossy(&applied.stderr));
+    let (code, _, err) = run(&ws, &["render", rel]);
+    assert_eq!(code, 0, "SC-003: {err}");
+}
+
+#[test]
+fn fit_that_cant_fit_exits_one_after_the_report() {
+    let dir = tempfile::tempdir().unwrap();
+    let ws = dir.path().join("ws");
+    assert_eq!(run(dir.path(), &["sample", "ws"]).0, 0);
+    let rel = "corge-systems/senior-backend-engineer/resume.markdown";
+    std::fs::write(ws.join(rel), over_limit_resume()).unwrap();
+    let bad = serde_json::json!({ "observations": [], "changes": [{ "find": fit_para(0), "replace": fit_para(0).replace("Lorem", "Kubernetes"), "reason": "r" }] }).to_string();
+    let empty = serde_json::json!({ "observations": [], "changes": [] }).to_string();
+    let (port, _server) = fake_ollama_answers(vec![bad, empty]);
+    std::fs::create_dir_all(ws.join(".copyholder")).unwrap();
+    std::fs::write(ws.join(".copyholder/config.toml"), format!("[review]\nprovider = \"ollama\"\nmodel = \"qwen\"\nurl = \"http://127.0.0.1:{port}\"\n")).unwrap();
+    let out = Command::cargo_bin("copyholder").unwrap().current_dir(&ws).env("COPYHOLDER_DATA_DIR", dir.path().join("data")).args(["fit", rel, "--yes"]).output().unwrap();
+    let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert_eq!(out.status.code(), Some(1));
+    assert!(stdout.ends_with("no cuts helped\n"), "{stdout}");
+    assert!(stderr.contains("is still over the page limit by") && stderr.contains("help: cut by hand"), "{stderr}");
 }

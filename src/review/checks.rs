@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 
 use super::answer::Change;
-use super::sources::{SourceKind, Sources};
+use super::sources::{NeverUse, SourceKind, Sources};
 
 /// data-model.md `Verdict`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,7 +37,8 @@ impl Checked {
     }
 }
 
-fn locate(find: &str, doc: &[&str]) -> Option<(usize, usize)> {
+/// Where `find`'s whole lines occur in `doc`, if exactly once: (0-based start, count).
+pub(crate) fn locate(find: &str, doc: &[&str]) -> Option<(usize, usize)> {
     let lines: Vec<&str> = find.lines().collect();
     if lines.is_empty() || find.trim().is_empty() || lines.len() > doc.len() {
         return None;
@@ -176,8 +177,7 @@ impl Rules<'_> {
     }
 
     fn never_use(&self, added: &[&str]) -> Option<Verdict> {
-        let hit = self.sources.never_use.iter().find(|n| added.iter().any(|l| contains_word(l, &n.item)))?;
-        Some(Self::drop(format!("contains NEVER USE item \"{}\" ({})", hit.item, hit.file.display())))
+        never_use(&self.sources.never_use, added).map(Self::drop)
     }
 
     fn invented(&self, added: &[&str]) -> Option<Verdict> {
@@ -210,6 +210,12 @@ impl Rules<'_> {
             cited: (source.path.clone(), line),
         }
     }
+}
+
+/// The drop reason if any added line contains a NEVER USE item, as a whole word.
+pub(crate) fn never_use(items: &[NeverUse], added: &[&str]) -> Option<String> {
+    let hit = items.iter().find(|n| added.iter().any(|l| contains_word(l, &n.item)))?;
+    Some(format!("contains NEVER USE item \"{}\" ({})", hit.item, hit.file.display()))
 }
 
 /// Checks every change in order, returning a verdict for each.

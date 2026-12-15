@@ -8,8 +8,11 @@ use crate::error::Error;
 use crate::template::lookup::Locations;
 
 /// The built-in prompts, by name.
-const BUILTIN: [(&str, &str); 2] =
-    [("review", include_str!("../../assets/prompts/review.md")), ("bank", include_str!("../../assets/prompts/bank.md"))];
+const BUILTIN: [(&str, &str); 3] = [
+    ("review", include_str!("../../assets/prompts/review.md")),
+    ("bank", include_str!("../../assets/prompts/bank.md")),
+    ("fit", include_str!("../../assets/prompts/fit.md")),
+];
 
 /// The system and user messages of a request.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,7 +21,7 @@ pub struct Prompt {
     pub user: String,
 }
 
-/// The instructions for `name` (`review` or `bank`): the first `prompts/<name>.md` along the
+/// The instructions for `name` (`review`, `bank` or `fit`): the first `prompts/<name>.md` along the
 /// chain, else the built-in.
 ///
 /// # Errors

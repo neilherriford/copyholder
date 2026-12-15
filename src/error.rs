@@ -83,6 +83,9 @@ pub enum Error {
         limit: usize,
     },
 
+    #[error("{} is still over the page limit by {lines} line{} after fitting", path.display(), plural(*lines))]
+    StillOver { path: PathBuf, lines: usize, patched: bool },
+
     #[error("cannot write {}: {source}", path.display())]
     Write {
         path: PathBuf,
@@ -277,8 +280,12 @@ impl Error {
             Self::MissingGlyph { .. } => {
                 "replace the character, or use a template style whose font has it".into()
             }
+            Self::StillOver { patched: true, .. } => {
+                "apply the patch, then cut by hand or run fit again; the patch keeps the cuts that helped".into()
+            }
+            Self::StillOver { patched: false, .. } => "cut by hand, or run fit again for other suggestions".into(),
             Self::OverLimit { limit, .. } => format!(
-                "trim the content to fit {limit} page{}; the previous PDF was left unchanged",
+                "trim the content to fit {limit} page{}, or run `copyholder fit` for suggested cuts; the previous PDF was left unchanged",
                 plural(*limit)
             ),
             Self::Write { .. } => {
@@ -453,7 +460,16 @@ mod tests {
             limit: 1,
         };
         assert!(e.to_string().ends_with("3 lines"));
-        assert!(e.help().contains("fit 1 page;"));
+        assert!(e.help().contains("fit 1 page,") && e.help().contains("run `copyholder fit`"));
+    }
+
+    #[test]
+    fn still_over_says_how_many_lines_and_what_to_do() {
+        let e = Error::StillOver { path: "qux/eng/resume.markdown".into(), lines: 2, patched: true };
+        assert_eq!(e.to_string(), "qux/eng/resume.markdown is still over the page limit by 2 lines after fitting");
+        assert!(e.help().contains("apply the patch"));
+        let e = Error::StillOver { path: "r.md".into(), lines: 1, patched: false };
+        assert!(e.to_string().contains("by 1 line after") && !e.help().contains("patch"));
     }
 
     #[test]

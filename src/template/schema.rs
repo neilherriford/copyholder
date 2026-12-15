@@ -136,6 +136,16 @@ pub struct SectionOverride {
     pub table_header: Option<String>,
 }
 
+/// A placement rule: the section under `heading` (or its `child`th subsection) must end on
+/// `page` (specs/006-fit-page-limit data-model.md `KeepOnPage`). Only `fit` reads it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KeepOnPage {
+    pub heading: String,
+    pub child: Option<usize>,
+    pub page: usize,
+}
+
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Bullets {
@@ -213,6 +223,7 @@ pub struct TemplateSettings {
     pub styles: BTreeMap<String, TextStyle>,
     pub elements: Elements,
     pub section_overrides: Vec<SectionOverride>,
+    pub keep_on_page: Vec<KeepOnPage>,
     pub bullets: Bullets,
     pub table: TableGeometry,
     pub links: BTreeMap<String, String>,
@@ -337,6 +348,8 @@ struct RawTemplate {
     elements: Elements,
     #[serde(default)]
     section_overrides: Vec<SectionOverride>,
+    #[serde(default)]
+    keep_on_page: Vec<KeepOnPage>,
     #[serde(default)]
     bullets: Bullets,
     #[serde(default)]
@@ -464,6 +477,11 @@ impl RawTemplate {
         if self.page_limit == Some(0) {
             return Err(invalid("page_limit must be at least 1".into()));
         }
+        for k in &self.keep_on_page {
+            if k.page == 0 || k.child == Some(0) {
+                return Err(invalid(format!("keep_on_page `{}`: page and child must be at least 1", k.heading)));
+            }
+        }
         let rows = |raw: Vec<RawRow>, place: &str| -> Result<Vec<Row>, Error> {
             raw.into_iter()
                 .enumerate()
@@ -500,6 +518,7 @@ impl RawTemplate {
             styles,
             elements: self.elements,
             section_overrides: self.section_overrides,
+            keep_on_page: self.keep_on_page,
             bullets: self.bullets,
             table: self.table,
             links: self.links,
@@ -629,6 +648,25 @@ margins = { top = 72, bottom = 72, left = 72, right = 72 }
         assert!(TemplateSettings::parse("m", &t).is_err());
         let t = format!("page_limit = 0\n{MINIMAL}");
         assert!(TemplateSettings::parse("m", &t).unwrap_err().to_string().contains("at least 1"));
+    }
+
+    #[test]
+    fn keep_on_page_rules() {
+        assert!(TemplateSettings::parse("m", MINIMAL).unwrap().keep_on_page.is_empty());
+        let t = format!("{MINIMAL}[[keep_on_page]]\nheading = \"Experience\"\nchild = 1\npage = 1\n[[keep_on_page]]\nheading = \"Projects\"\npage = 2\n");
+        let t = TemplateSettings::parse("m", &t).unwrap();
+        assert_eq!(t.keep_on_page, [
+            KeepOnPage { heading: "Experience".into(), child: Some(1), page: 1 },
+            KeepOnPage { heading: "Projects".into(), child: None, page: 2 },
+        ]);
+        for bad in ["page = 0", "child = 0\npage = 1"] {
+            let t = format!("{MINIMAL}[[keep_on_page]]\nheading = \"X\"\n{bad}\n");
+            let e = TemplateSettings::parse("m", &t).unwrap_err();
+            assert!(e.to_string().contains("at least 1"), "{e}");
+            assert!(!e.help().is_empty());
+        }
+        let t = format!("{MINIMAL}[[keep_on_page]]\nheading = \"X\"\npage = 1\nbogus = 2\n");
+        assert!(TemplateSettings::parse("m", &t).is_err());
     }
 
     #[test]

@@ -27,6 +27,15 @@ pub enum LineKind {
     Closing,
 }
 
+/// Where a placed line came from: the 1-based document line of its heading, paragraph or
+/// bullet item, and whether it is that item's last line (specs/006-fit-page-limit
+/// data-model.md `Origin`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Origin {
+    pub line: usize,
+    pub last: bool,
+}
+
 /// A line placed on a page. `baseline` is measured from the page's top edge;
 /// `x` is the left margin, and run positions are relative to it.
 #[derive(Debug, Clone, PartialEq)]
@@ -36,6 +45,8 @@ pub struct PlacedLine {
     pub x: f32,
     pub baseline: f32,
     pub line: Line,
+    /// `None` for the header, running header, closing and table lines.
+    pub origin: Option<Origin>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -61,6 +72,7 @@ struct VLine {
     space_before: f32,
     kind: LineKind,
     style: String,
+    origin: Option<Origin>,
 }
 
 #[derive(Debug, Clone)]
@@ -119,7 +131,7 @@ pub fn layout(doc: &Document, template: &Template, fonts: &Fonts) -> Result<Layo
                 if k > 0 {
                     baseline += rl.space_before + rl.leading;
                 }
-                page.lines.push(PlacedLine { kind: LineKind::Running, style: String::new(), x: later.left, baseline, line: rl.line });
+                page.lines.push(PlacedLine { kind: LineKind::Running, style: String::new(), x: later.left, baseline, line: rl.line, origin: None });
             }
         }
     }
@@ -184,7 +196,7 @@ fn row_block(rows: &RowContext<'_>, list: &[Row], place: &str, kind: &LineKind) 
     let mut lines = Vec::new();
     for (i, row) in list.iter().enumerate() {
         for RowLine { space_before, leading, line } in rows.set_row(row, &format!("{place} row {}", i + 1), 1)? {
-            lines.push(VLine { line, leading, space_before, kind: kind.clone(), style: String::new() });
+            lines.push(VLine { line, leading, space_before, kind: kind.clone(), style: String::new(), origin: None });
         }
     }
     Ok(VBlock { heading: false, space_before: 0.0, space_after: 0.0, lines })
@@ -252,15 +264,15 @@ impl BlockBuilder<'_> {
                     stack.push((*level, crate::document::plain(text)));
                     let style = s.style(&name);
                     let lines = self.set(&ctx, text, style, self.width, false)?;
-                    block_of(style, true, lines, &LineKind::Heading(*level), &name)
+                    block_of(style, true, lines, &LineKind::Heading(*level), &name, block.line)
                 }
                 BlockKind::Paragraph(text) => {
                     let name = s.element_style(Element::Paragraph, &headings).to_string();
                     let style = s.style(&name);
                     let lines = self.set(&ctx, text, style, self.width, true)?;
-                    block_of(style, false, lines, &LineKind::Paragraph, &name)
+                    block_of(style, false, lines, &LineKind::Paragraph, &name, block.line)
                 }
-                BlockKind::Bullets(items) => self.bullets(&ctx, items, &headings)?,
+                BlockKind::Bullets(items) => self.bullets(&ctx, items, &block.item_lines, &headings)?,
                 BlockKind::Table { header, rows } => self.table(&ctx, header.as_ref(), rows, &headings)?,
             };
             out.push((vblock, block.line));
@@ -273,7 +285,7 @@ impl BlockBuilder<'_> {
         Ok(justify::set(self.fonts, &p, width, justify))
     }
 
-    fn bullets(&self, ctx: &TextContext<'_>, items: &[Inline], headings: &[String]) -> Result<VBlock, Error> {
+    fn bullets(&self, ctx: &TextContext<'_>, items: &[Inline], item_lines: &[usize], headings: &[String]) -> Result<VBlock, Error> {
         let s = &self.template.settings;
         let name = s.element_style(Element::Bullet, headings).to_string();
         let style = s.style(&name);
@@ -286,8 +298,10 @@ impl BlockBuilder<'_> {
             code: u32::from(ch),
         })?;
         let mut lines = Vec::new();
-        for item in items {
+        for (k, item) in items.iter().enumerate() {
             let set = self.set(ctx, item, style, self.width - b.text_indent, true)?;
+            let count = set.len();
+            let source = item_lines.get(k).copied().unwrap_or(ctx.line);
             for (i, mut line) in set.into_iter().enumerate() {
                 for r in &mut line.runs {
                     r.x += b.text_indent;
@@ -295,7 +309,8 @@ impl BlockBuilder<'_> {
                 if i == 0 {
                     line.runs.insert(0, Run::from_shaped(&glyph, style.color, None, b.glyph_x));
                 }
-                lines.push(VLine { line, leading: style.leading(), space_before: 0.0, kind: LineKind::Bullet, style: name.clone() });
+                let origin = Some(Origin { line: source, last: i + 1 == count });
+                lines.push(VLine { line, leading: style.leading(), space_before: 0.0, kind: LineKind::Bullet, style: name.clone(), origin });
             }
         }
         Ok(VBlock { heading: false, space_before: style.space_before, space_after: style.space_after, lines })
@@ -333,21 +348,30 @@ impl BlockBuilder<'_> {
                     }
                 }
                 let leading = if *is_header { header_style.leading() } else { second_style.leading() };
-                lines.push(VLine { line, leading, space_before: 0.0, kind: LineKind::Table, style: second_name.clone() });
+                lines.push(VLine { line, leading, space_before: 0.0, kind: LineKind::Table, style: second_name.clone(), origin: None });
             }
         }
         Ok(VBlock { heading: false, space_before: second_style.space_before, space_after: second_style.space_after, lines })
     }
 }
 
-fn block_of(style: &TextStyle, heading: bool, lines: Vec<Line>, kind: &LineKind, name: &str) -> VBlock {
+fn block_of(style: &TextStyle, heading: bool, lines: Vec<Line>, kind: &LineKind, name: &str, source: usize) -> VBlock {
+    let count = lines.len();
     VBlock {
         heading,
         space_before: style.space_before,
         space_after: style.space_after,
         lines: lines
             .into_iter()
-            .map(|line| VLine { line, leading: style.leading(), space_before: 0.0, kind: kind.clone(), style: name.to_string() })
+            .enumerate()
+            .map(|(i, line)| VLine {
+                line,
+                leading: style.leading(),
+                space_before: 0.0,
+                kind: kind.clone(),
+                style: name.to_string(),
+                origin: Some(Origin { line: source, last: i + 1 == count }),
+            })
             .collect(),
     }
 }
@@ -428,7 +452,7 @@ impl Placer {
 
     fn push(&mut self, vl: &VLine, baseline: f32) {
         let x = self.margins(self.page).left;
-        self.pages[self.page].lines.push(PlacedLine { kind: vl.kind.clone(), style: vl.style.clone(), x, baseline, line: vl.line.clone() });
+        self.pages[self.page].lines.push(PlacedLine { kind: vl.kind.clone(), style: vl.style.clone(), x, baseline, line: vl.line.clone(), origin: vl.origin });
     }
 
     fn new_page(&mut self) {
@@ -626,6 +650,36 @@ mod tests {
         let closing = l.pages[0].lines.iter().position(|x| x.kind == LineKind::Closing).unwrap();
         assert!(near(b[closing] - b[closing - 1], 41.84), "{}", b[closing] - b[closing - 1]);
         assert!(near(b[closing + 1] - b[closing], 29.89));
+    }
+
+    #[test]
+    fn origins_mark_each_item_and_its_last_line() {
+        let long = "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.";
+        let src = format!("{FRONT}# Profile\n\n{long}\n\n- one\n- {long}\n\n| | |\n|---|---|\n| Foo: | bar |\n");
+        let l = render(&src, "farmer-resume");
+        let lines = &l.pages[0].lines;
+        assert!(lines.iter().filter(|x| matches!(x.kind, LineKind::Header | LineKind::Table)).all(|x| x.origin.is_none()));
+        let of = |n: usize| lines.iter().filter_map(|x| x.origin).filter(|o| o.line == n).collect::<Vec<_>>();
+        assert_eq!(of(11), [Origin { line: 11, last: true }], "heading");
+        let para = of(13);
+        assert!(para.len() >= 2 && para.last().unwrap().last && para.iter().filter(|o| o.last).count() == 1);
+        assert_eq!(of(15), [Origin { line: 15, last: true }]);
+        let item = of(16);
+        assert!(item.len() >= 2 && item.iter().filter(|o| o.last).count() == 1 && item.last().unwrap().last);
+    }
+
+    #[test]
+    fn an_item_split_across_pages_has_one_last_line() {
+        let long = "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.";
+        let src = format!("# A\n\n{}", format!("{long} {long} {long}\n\n").repeat(20));
+        let l = render(&src, "notes");
+        assert!(l.pages.len() >= 2);
+        let all: Vec<Origin> = l.pages.iter().flat_map(|p| p.lines.iter().filter_map(|x| x.origin)).collect();
+        let mut items: Vec<usize> = all.iter().map(|o| o.line).collect();
+        items.dedup();
+        for n in items {
+            assert_eq!(all.iter().filter(|o| o.line == n && o.last).count(), 1, "line {n}");
+        }
     }
 
     #[test]

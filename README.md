@@ -83,6 +83,33 @@ The patch changes only `bank/`. Nothing is written until you apply it with the p
 `copyholder apply -C <workspace> …` command. Details:
 [specs/005-bank-backport/contracts/cli.md](specs/005-bank-backport/contracts/cli.md).
 
+## Fit
+
+```sh
+copyholder fit acme-inc/staff-engineer/resume.markdown    # writes resume.fit.patch beside it
+```
+
+`fit` lays the document out as `render` does and measures lines over the page limit, short last
+lines (one or two words) and broken placement rules. It asks the `review` model for cuts, with
+the same consent, and keeps each cut only if laying the document out again shows it saves a line
+or fixes a problem without making a new one. Cuts only remove words, never a whole bullet; front
+matter and tables are never touched. It runs up to 3 rounds. If the document still doesn't fit,
+`fit` writes the cuts that helped and exits 1.
+
+A template can require a section to end on a page; `child` picks the Nth subsection, such as the
+most recent job:
+
+```toml
+[[keep_on_page]]
+heading = "Experience"
+child = 1
+page = 1
+```
+
+Any bank file can hold a `Shortening patterns` heading with a table of long wording, short
+wording and lines saved; a cut may then use a short form where the line has the long one.
+Details: [specs/006-fit-page-limit/contracts/cli.md](specs/006-fit-page-limit/contracts/cli.md).
+
 ## View and apply
 
 ```sh

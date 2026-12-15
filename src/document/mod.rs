@@ -41,6 +41,8 @@ pub struct Block {
     /// 1-based source line where the block starts.
     pub line: usize,
     pub kind: BlockKind,
+    /// For bullets, each item's 1-based source line; empty otherwise.
+    pub item_lines: Vec<usize>,
 }
 
 #[derive(Debug, Clone)]

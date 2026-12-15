@@ -41,6 +41,18 @@ pub fn render(path: &Path) -> Result<Outcome, Error> {
     render_with(path, &mut ctx)
 }
 
+/// Parses `text` as the document at `path` and loads its template: the steps `render` and
+/// `fit` share before layout (specs/006-fit-page-limit research R1).
+///
+/// # Errors
+/// Document, type or template errors.
+pub fn prepare(path: &Path, text: &str, locations: &Locations) -> Result<(Document, doctype::Kind, crate::template::Template), Error> {
+    let doc = Document::parse(path, text)?;
+    let kind = doctype::resolve(&doc, &locations.available_styles())?;
+    let template = locations.load(&kind.style)?;
+    Ok((doc, kind, template))
+}
+
 /// Renders `path` with the given context.
 ///
 /// # Errors
@@ -48,14 +60,11 @@ pub fn render(path: &Path) -> Result<Outcome, Error> {
 pub fn render_with(path: &Path, ctx: &mut Context) -> Result<Outcome, Error> {
     let source = std::fs::read(path).map_err(|source| Error::Read { path: path.to_path_buf(), source })?;
     let text = String::from_utf8_lossy(&source);
-    let doc = Document::parse(path, &text)?;
+    let (doc, kind, template) = prepare(path, &text, &ctx.locations)?;
 
     let split = frontmatter::split(path, &text)?;
     let accepted = UserDictionary::load(&ctx.locations.dictionaries())?;
     let mut warnings = spell::check(split.body, split.body_line, ctx.checker.as_mut(), &accepted);
-
-    let kind = doctype::resolve(&doc, &ctx.locations.available_styles())?;
-    let template = ctx.locations.load(&kind.style)?;
     if let Some(front) = &doc.front {
         let used = template.settings.fields();
         for name in front.fields.keys() {
@@ -121,7 +130,7 @@ fn write_atomically(path: &Path, bytes: &[u8]) -> Result<(), Error> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -132,7 +141,7 @@ mod tests {
     }
 
     /// Accepts every word.
-    struct AcceptAll;
+    pub(crate) struct AcceptAll;
 
     impl Checker for AcceptAll {
         fn misspelled(&mut self, _: &str) -> Vec<String> {
@@ -140,7 +149,7 @@ mod tests {
         }
     }
 
-    fn ctx() -> Context {
+    pub(crate) fn ctx() -> Context {
         Context { locations: Locations::default(), cache: Cache::new(None), checker: Box::new(AcceptAll) }
     }
 

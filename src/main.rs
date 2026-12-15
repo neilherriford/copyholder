@@ -7,6 +7,7 @@ use clap::{Parser, Subcommand};
 
 use copyholder::bank;
 use copyholder::error::{Error, Warning};
+use copyholder::fit;
 use copyholder::patch::apply::{self as patch_apply, ApplyOptions};
 use copyholder::patch::{self, Answer, Clipboard, Prompt, ViewOptions};
 use copyholder::render;
@@ -93,6 +94,14 @@ enum Command {
         #[arg(long)]
         yes: bool,
     },
+    /// Suggest cuts that fit a document to its page limit, as a patch.
+    Fit {
+        /// The markdown document to fit.
+        document: PathBuf,
+        /// Agree to send the document to the configured provider and model without asking.
+        #[arg(long)]
+        yes: bool,
+    },
     /// Create a fake sample workspace to compare reviews against.
     Sample {
         /// The folder to create it in (created if missing).
@@ -152,6 +161,21 @@ fn bank_command(document: &Path, yes: bool) -> ExitCode {
         let cwd = std::fs::canonicalize(&cwd).unwrap_or(cwd);
         let root = bank::relative(&cwd, &outcome.root);
         Ok((outcome.warnings.clone(), bank::report(&outcome, document, &root)))
+    })
+}
+
+fn fit_command(document: &Path, yes: bool) -> ExitCode {
+    model_command(yes, |env| {
+        let outcome = fit::fit(document, env)?;
+        for w in &outcome.warnings {
+            eprintln!("warning: {w}\n  help: fix the heading in the template's [[keep_on_page]] rule, or remove the rule");
+        }
+        let report = fit::report(&outcome, document);
+        if let Some(lines) = outcome.still_over() {
+            print!("{report}");
+            return Err(Error::StillOver { path: document.to_path_buf(), lines, patched: outcome.patch.is_some() });
+        }
+        Ok((Vec::new(), report))
     })
 }
 
@@ -304,6 +328,7 @@ fn main() -> ExitCode {
         Command::Start { company, position } => workspace_command(|ws| workspace::start(ws, &company, &position)),
         Command::Review { document, yes } => review_command(&document, yes),
         Command::Bank { document, yes } => bank_command(&document, yes),
+        Command::Fit { document, yes } => fit_command(&document, yes),
         Command::View { display_only, plain, context, show_whitespace, files } => {
             use std::io::IsTerminal;
             let forced = std::env::var_os("CLICOLOR_FORCE").is_some_and(|v| v != "0");
